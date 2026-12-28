@@ -439,6 +439,11 @@ window.__ModuleLoader__.load({
 .pai-diff-new { background: rgba(72,151,124,.055); border-color: rgba(72,151,124,.18); }
 .pai-hero-meta { letter-spacing: .01em; }
 .pai-footer { color: var(--pai-text3); }
+.pai-root.pai-inline-root { width: 100%; max-width: none; margin: 10px 0 0; padding: 0; }
+.pai-inline-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 7px 2px; color: var(--pai-text2); font-size: 12px; font-weight: 650; line-height: 1.5; }
+.pai-inline-head > svg { color: #756bc4; flex: 0 0 auto; }
+.pai-inline-sub { color: var(--pai-text3); font-weight: 400; }
+.pai-inline-root .pai-notice { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .pai-stat:hover { transform: none; }
 }
@@ -658,6 +663,125 @@ window.__ModuleLoader__.load({
               type: 'button', className: `pai-btn ${item.kind === 'forget' ? 'pai-btn-danger' : 'pai-btn-primary'}`, disabled: locked,
               onClick: () => onDecide(item, 'approve'), 'aria-label': kind.approve,
             }, approveBusy ? h(Icon, { name: 'refresh', size: 14, className: 'pai-spin' }) : h(Icon, { name: 'check', size: 14, strokeWidth: 2.2 }), approveBusy ? '处理中…' : kind.approve))));
+    }
+
+    // Inline confirmation lives under the chat turn that submitted the proposal.
+    // The turn-tail hook is reactive and session-scoped; sessionId is available
+    // in the runtime props even though only turn and useChat are needed here.
+    function proposalIdsForTurn(snapshot, turn) {
+      try {
+        const turnNumber = typeof turn === 'number' ? turn : (turn && typeof turn.turn === 'number' ? turn.turn : turn);
+        const keys = snapshot && snapshot.locations && snapshot.locations.getTurn(turnNumber);
+        if (!keys || !keys.length) return '';
+        const found = new Set();
+        const inspectResult = (block) => {
+          if (!block || block.kind !== 'tool-result' || block.isError) return;
+          const name = String(block.name || '');
+          if (!name.includes('propose_memory_update') && !name.includes('withdraw_proposal')) return;
+          let raw = '';
+          try { raw = JSON.stringify(block.content == null ? '' : block.content); } catch { raw = String(block.content || ''); }
+          const matches = raw.match(/prop_[0-9a-f]{8,64}/gi) || [];
+          for (const id of matches) found.add(id);
+        };
+        const inspectCall = (block) => {
+          if (!block || typeof block !== 'object') return;
+          inspectResult(block);
+          if (Array.isArray(block.subCalls)) for (const sub of block.subCalls) inspectCall(sub);
+        };
+        for (const key of keys) {
+          const node = snapshot.nodes && typeof snapshot.nodes.get === 'function' ? snapshot.nodes.get(key) : null;
+          if (node && node.kind === 'tool-call' && node.data) inspectCall(node.data.root);
+        }
+        return Array.from(found).sort().join(',');
+      } catch { return ''; }
+    }
+
+    function InlineProposalTail({ turn, useChat }) {
+      const turnNumber = typeof turn === 'number' ? turn : (turn && typeof turn.turn === 'number' ? turn.turn : turn);
+      const idsKey = useChat((snapshot) => proposalIdsForTurn(snapshot, turnNumber));
+      const [pending, setPending] = useState([]);
+      const [busyId, setBusyId] = useState(null);
+      const [busyDecision, setBusyDecision] = useState(null);
+      const [notice, setNotice] = useState(null);
+      const aliveRef = useRef(true);
+      const busyRef = useRef(false);
+
+      const load = useCallback(async (silent = false) => {
+        if (!idsKey) { if (aliveRef.current) setPending([]); return; }
+        try {
+          const wanted = idsKey.split(',');
+          const next = await api('/overview');
+          if (!aliveRef.current) return;
+          const list = Array.isArray(next.pending) ? next.pending : [];
+          setPending(list.filter((item) => wanted.includes(item.id)));
+        } catch (e) {
+          if (!aliveRef.current) return;
+          if (!silent) setNotice({ kind: 'error', text: `没能读到这条提议：${e.message || String(e)}` });
+        }
+      }, [idsKey]);
+
+      useEffect(() => {
+        aliveRef.current = true;
+        setPending([]);
+        setNotice(null);
+        if (idsKey) load(false);
+        return () => { aliveRef.current = false; };
+      }, [idsKey, load]);
+
+      useEffect(() => {
+        if (!idsKey) return undefined;
+        const onFocus = () => load(true);
+        window.addEventListener('focus', onFocus);
+        return () => window.removeEventListener('focus', onFocus);
+      }, [idsKey, load]);
+
+      useEffect(() => {
+        if (!notice || notice.kind !== 'success') return undefined;
+        const timer = setTimeout(() => setNotice(null), 6500);
+        return () => clearTimeout(timer);
+      }, [notice]);
+
+      async function onDecide(item, decision) {
+        if (busyRef.current) return;
+        busyRef.current = true;
+        setBusyId(item.id);
+        setBusyDecision(decision);
+        setNotice(null);
+        try {
+          await api('/decide', { method: 'POST', body: { id: item.id, decision } });
+          let text;
+          if (decision === 'reject') text = item.kind === 'forget' ? '好，这条记忆先留着。' : '好，这条先不记。';
+          else if (item.kind === 'new') text = '记下了。它现在是已确认记忆，只按授权范围提供。';
+          else if (item.kind === 'update') text = '改好了。新内容已替换，原版本留在版本历史里。';
+          else text = '已移入回收站。要恢复或彻底删除，可以到小本本的「数据与导出」。';
+          setNotice({ kind: 'success', text });
+        } catch (e) {
+          setNotice({ kind: 'error', text: `没办成：${e.message || String(e)}` });
+        } finally {
+          busyRef.current = false;
+          setBusyId(null);
+          setBusyDecision(null);
+          await load(true);
+        }
+      }
+
+      if (!idsKey) return null;
+      if (!pending.length && !notice) return null;
+      return h('div', { className: 'pai-root pai-inline-root', 'data-personalai-inline': turnNumber },
+        notice ? h('div', { className: `pai-notice pai-notice-${notice.kind}`, role: notice.kind === 'error' ? 'alert' : 'status' },
+          h(Icon, { name: notice.kind === 'error' ? 'alert' : 'checkCircle', size: 15 }), h('span', null, notice.text)) : null,
+        pending.length ? h('div', { className: 'pai-inline-head' },
+          h(Icon, { name: 'inbox', size: 13 }),
+          h('span', null, '小本本等你确认'),
+          h('span', { className: 'pai-inline-sub' }, '你点头之前，AI 不会把它写进记忆')) : null,
+        pending.map((item, i) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide })));
+    }
+
+    // The slot passes runtime hooks as props; keep the hook call inside the child
+    // so it is always unconditional during that component's lifetime.
+    function TurnProposalTail(props) {
+      if (typeof props.useChat !== 'function') return null;
+      return h(InlineProposalTail, { turn: props.turn, useChat: props.useChat });
     }
 
     function RecordCard({ record, expanded, onToggle, onEdit, onTrash }) {
@@ -1183,6 +1307,10 @@ window.__ModuleLoader__.load({
           name: 'settings.section.icon',
           id: 'personalai-notebook',
         }, NotebookNavIcon));
+        ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+          name: 'conversation.chat.turnTail',
+          id: 'personalai-inline-proposals',
+        }, TurnProposalTail));
       },
     };
   },
