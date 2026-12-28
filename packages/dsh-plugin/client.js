@@ -665,14 +665,15 @@ window.__ModuleLoader__.load({
             }, approveBusy ? h(Icon, { name: 'refresh', size: 14, className: 'pai-spin' }) : h(Icon, { name: 'check', size: 14, strokeWidth: 2.2 }), approveBusy ? '处理中…' : kind.approve))));
     }
 
-    // Inline confirmation lives under the chat turn that submitted the proposal.
-    // The turn-tail hook is reactive and session-scoped; sessionId is available
-    // in the runtime props even though only turn and useChat are needed here.
-    function proposalIdsForTurn(snapshot, turn) {
+    // Pending confirmations belong at the bottom of the newest completed reply.
+    // Turn tails persist in history, so gate on the timeline's latest turn and
+    // scan earlier turns for proposal receipts. If the owner has not decided yet,
+    // the same pending items move down with each new reply until they do.
+    function proposalIdsForLatestTurn(snapshot, turn) {
       try {
         const turnNumber = typeof turn === 'number' ? turn : (turn && typeof turn.turn === 'number' ? turn.turn : turn);
-        const keys = snapshot && snapshot.locations && snapshot.locations.getTurn(turnNumber);
-        if (!keys || !keys.length) return '';
+        const order = snapshot && snapshot.timeline && snapshot.timeline.turnOrder;
+        if (!order || typeof order.length !== 'number' || order.length === 0 || order[order.length - 1] !== turnNumber) return '';
         const found = new Set();
         const inspectResult = (block) => {
           if (!block || block.kind !== 'tool-result' || block.isError) return;
@@ -688,9 +689,13 @@ window.__ModuleLoader__.load({
           inspectResult(block);
           if (Array.isArray(block.subCalls)) for (const sub of block.subCalls) inspectCall(sub);
         };
-        for (const key of keys) {
-          const node = snapshot.nodes && typeof snapshot.nodes.get === 'function' ? snapshot.nodes.get(key) : null;
-          if (node && node.kind === 'tool-call' && node.data) inspectCall(node.data.root);
+        for (const candidateTurn of order) {
+          const keys = snapshot.locations.getTurn(candidateTurn);
+          if (!keys || !keys.length) continue;
+          for (const key of keys) {
+            const node = snapshot.nodes && typeof snapshot.nodes.get === 'function' ? snapshot.nodes.get(key) : null;
+            if (node && node.kind === 'tool-call' && node.data) inspectCall(node.data.root);
+          }
         }
         return Array.from(found).sort().join(',');
       } catch { return ''; }
@@ -698,7 +703,7 @@ window.__ModuleLoader__.load({
 
     function InlineProposalTail({ turn, useChat }) {
       const turnNumber = typeof turn === 'number' ? turn : (turn && typeof turn.turn === 'number' ? turn.turn : turn);
-      const idsKey = useChat((snapshot) => proposalIdsForTurn(snapshot, turnNumber));
+      const idsKey = useChat((snapshot) => proposalIdsForLatestTurn(snapshot, turnNumber));
       const [pending, setPending] = useState([]);
       const [busyId, setBusyId] = useState(null);
       const [busyDecision, setBusyDecision] = useState(null);
