@@ -216,6 +216,8 @@ export function apply(ctx, config = {}) {
           query_chars: query.length,
           epoch: pack.epoch,
           used_chars: pack.used_chars,
+          persona_items: pack.persona_items ?? 0,
+          persona_used_chars: pack.persona_used_chars ?? 0,
           core_items: pack.core_items,
           relevant_items: pack.relevant_items,
           omitted_items: pack.omitted_items,
@@ -273,7 +275,7 @@ export function apply(ctx, config = {}) {
     return { ok: true, count: match ? Number(match[1]) : null, out_dir: outDir };
   }
 
-  const CATEGORIES = new Set(['about_owner', 'work_experience', 'project_decision', 'recent_happenings']);
+  const CATEGORIES = new Set(['about_owner', 'work_experience', 'project_decision', 'agent_persona', 'recent_happenings']);
   const SENSITIVITIES = new Set(['work', 'personal', 'private', 'restricted']);
   function recordInput(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, '内容格式不对');

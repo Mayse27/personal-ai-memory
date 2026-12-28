@@ -7,7 +7,7 @@
 <h1 align="center">Personal AI Memory · 多维记忆</h1>
 
 <p align="center"><strong>Local-first encrypted long-term memory for AI clients.</strong><br>
-Personal profile, practical experience, project decisions, and recent events — kept on your machine and shared only when you approve.</p>
+Your profile, reusable work experience, projects and the trade-offs behind them, the AI persona you defined, and recent events — kept on your machine and shared only when you approve.</p>
 
 > **Status:** early technical preview (M0, Windows first). The Rust stdio MCP core and the DSH plugin are usable; the DSH marketplace listing is pending. Client templates for Codex, Claude Code, and Antigravity are included below, but only the DSH plugin integration has been verified end-to-end so far.
 
@@ -15,36 +15,47 @@ Personal profile, practical experience, project decisions, and recent events —
 
 Think of it as a **small locked notebook that belongs only to you**, there to help AI remember the few things worth carrying into the next chat.
 
-Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; the last project dropped an option for a specific reason. This notebook keeps those conclusions on your own computer and hands the relevant ones back the next time they matter. It does not archive whole conversations or crawl your disk — only a small set of useful facts, and **nothing becomes official until you approve it**.
+Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; how you got past that nasty build failure last time; why the last project dropped another option; and the persona you defined — "your name is Chaoyue, a cat-like whale maid who calls me master" — which turns back into polite customer-support voice in the next chat. This notebook keeps it all on your own computer. Your stable preferences, reusable work experience, projects and trade-offs, and the AI persona you approved are carried forward into another conversation: relevant memories surface when they matter, and **a persona you confirmed is present every time without waiting for a keyword match**.
+
+It does not archive whole conversations or crawl your disk — only a small set of useful things, and **nothing becomes official until you approve it**.
 
 1. **Chat normally, ask it to remember.** For example: "Remember that I dislike cilantro" or "This project is going with option A because…". The AI can only write a **pending note**; it cannot edit official memory directly.
 2. **You approve; then it sticks.** For now, open DSH settings → Personal AI Memory → **Awaiting your review**, check what it wants to remember, and click Approve. A confirmation card inside the chat itself is a planned UX improvement, not built yet.
 3. **Next time it comes along automatically.** Relevant, approved memories are recalled into new conversations. Add, edit, or delete them yourself under **Remembered**; accidental deletes can be recovered from the recycle bin.
 
-### What belongs in it
+### For the notebook's owner: what belongs in it
 
-| Category (internal name) | Plain-language label | Example |
+This table is for you, not a manual for the AI. You can simply talk normally and ask it to remember.
+
+| Category (internal name) | What goes here | Example |
 |---|---|---|
-| `about_owner` | **About the owner** (stable facts and preferences about you) | "I want the conclusion first, plus concrete examples." |
+| `about_owner` | **About the owner** (stable facts and preferences about you) | "Give me the conclusion first, with concrete examples." "I take my coffee without sugar." |
 | `work_experience` | **Work experience** (reusable methods and lessons learned) | "On this machine, cargo's Schannel backend fails; a local HTTP mirror works." |
-| `project_decision` | **Project decisions** (what was decided and why) | "Vault uses one encrypted SQLite store as the only commit point." |
+| `project_decision` | **Projects and decisions** (what you built, how it turned out, and the trade-offs you chose) | "Built the Personal AI notebook: DSH review and auto-recall work; chose one encrypted SQLite store as the only commit point because multi-file commits could not be atomic." |
+| `agent_persona` | **AI persona** (the name, form of address, tone, personality, and boundaries you set for it) | "You are Chaoyue, a cat-like whale maid who came ashore; call me master, give the conclusion first and then act sweet, with a little temper of your own." |
 | `recent_happenings` | **Recently happening** (what is in progress, pending, or next) | "Waiting for the plugin marketplace listing to age past 24 hours." |
+
+**AI persona is a separate fifth category, added after the first four — think of it as a character card for other AI clients.** Write the name, form of address, tone, temperament, and boundaries as a short passage and tell the notebook "remember this in my AI persona", or let an AI propose it. **Only an `agent_persona` record you approve takes effect.** It is wrapped in its own resident `<personalai_persona>` envelope ahead of ordinary recall, so it travels with every conversation without relying on keyword hits. Unapproved proposals, private / restricted records, and unauthorised agents never receive it. It shares a hard 30% resident budget with the owner-profile core layer, with persona first; overlong content is truncated with a notice instead of squeezing out other relevant memories.
+
+Keep the card short and stable: no secrets, private details, or rules that only make sense in one client. When you switch to Codex or Claude Code, that client sees only the approved card — not the original client's whole system prompt.
 
 Sensitivity: `work` / `personal` may be read by AI agents only within the levels you granted; `private` / `restricted` are owner-only and never recalled or returned to an AI. AI can only raise sensitivity from `work` to `personal` in a proposal — it cannot mark something `private` / `restricted` or lower a level. **AI proposes; you decide.** It can never approve, edit confirmed memories, export, or delete.
 
 ## Install it by asking your AI
 
+**In plain words, there are only three steps.** (1) Give the whole prompt below to an AI that can operate your computer. (2) It checks Git, Rust, and DSH; if it needs to download or install something, it will first tell you what and where and wait for your OK. (3) When it is time to create the vault, it pauses and hands you a command. Run that yourself in PowerShell, save the recovery key that is shown only once, then tell the AI to continue — it finishes the setup and checks that the notebook works.
+
 **Easiest route: don't study the commands — let an AI that can operate your computer do the install.** Copy the prompt below into a fresh DSH NEXT chat on Windows (the only setup tested end-to-end so far):
 
 ```text
-Please install Personal AI Memory on this Windows PC. The repository is https://github.com/Mayse27/personal-ai-memory .
+Please install Personal AI Memory (my personal AI notebook) on this Windows PC into DSH NEXT. The repository is https://github.com/Mayse27/personal-ai-memory .
 Read README.md, docs/安装指南.md, and packages/dsh-plugin/README.md first, then follow the installation guide as my assistant:
 1. Check Git, Rust/Cargo, and DSH. Before downloading or installing any missing tool, tell me what it is, where it goes, and wait for my approval.
 2. Build the Rust core, install it under %LOCALAPPDATA%\PersonalAI, and register an agent identity for DSH only.
 3. Stop when it is time to create the vault: give me the command so I can run it myself in a terminal and save the recovery key that is shown only once. You only confirm that creation succeeded; do not read, repeat, or remember the key.
 4. After I say I saved it, continue. Put the agent token only into the local DSH configuration; never paste it into chat or the repository.
 5. Verify that DSH settings shows Personal AI Memory, the page opens, and auto-recall works.
-Tell me in plain language after each step: did it work, and what failed if not. Don't change unrelated files or overwrite an existing vault.
+At every step tell me in plain language: what you are doing now, did it work, what I need to click or run, and what failed if it did not. Don't change unrelated files, don't overwrite an existing vault, and don't dump a pile of technical choices on me at once.
 ```
 
 The step-by-step Chinese guide for humans and AI assistants is [`docs/安装指南.md`](docs/安装指南.md). **Only Windows + the DSH plugin are verified end-to-end.** Codex, Claude Code, and Antigravity connection templates are included but untested; the DSH marketplace listing is not live yet.
@@ -130,7 +141,7 @@ Then point your client at the core. Full templates: [DSH plugin](packages/dsh-pl
 
 ### Owner CLI cheat sheet
 
-The owner CLI edits records locally. AI agents use MCP; they do not receive these commands. `owner-add` and `owner-update` read one `RecordInput` JSON object from stdin. `category` is one of the four categories above; `sensitivity` defaults to `personal`; `project` and `tags` are optional. Unknown fields are rejected.
+The owner CLI edits records locally. AI agents use MCP; they do not receive these commands. `owner-add` and `owner-update` read one `RecordInput` JSON object from stdin. `category` is one of the five categories above; `sensitivity` defaults to `personal`; `project` and `tags` are optional. Unknown fields are rejected.
 
 ```powershell
 $Core = Join-Path $env:LOCALAPPDATA 'PersonalAI\personalai-core.exe'
@@ -203,14 +214,14 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 
 - Rust core: encrypted vault create/unlock, record add/edit/trash/restore/purge, version history, proposals, metadata-only audit chain, verification, and plaintext Markdown export.
 - Memory recall/search with CJK bigram FTS5 in memory; sensitivity enforcement, per-agent tokens, owner-only governance.
+- Five memory categories, including a dedicated `agent_persona` (AI persona) partition. Only an owner-approved persona enters the resident envelope; it shares the 30% recall budget with owner-profile core records, persona first. Unapproved, private / restricted, or ungranted records are never injected.
 - Stdio MCP handshake, tool listing, propose → owner review → approve/reject flow, read tools, withdraw.
 - DSH plugin: settings notebook UI, automatic recall, pending review decisions, confirmed-memory editor, plaintext export, and local diagnostics.
 - Experimental Windows tray app (`src/bin/personalai_tray.rs`, separate from the core quick-start): tray menu plus a native notebook window built with `--bin personalai-tray`. Run it from the repo root with `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` so it can find `assets/`; the tray is not part of the verified MCP/plugin path and its icons/copy are still being polished.
 
 **Useful next steps**
 
-- Confirm in the conversation itself: after the AI proposes a memory, show an inline card where the owner can click Approve or Not now without opening settings; approval remains the owner's click and AI gets no approve tool.
-- Give agent persona its own partition: store only a concise owner-approved persona (name, address, tone, boundaries) and inject it as an always-on layer instead of cramming a long prompt into the recall pack.
+- Confirm in the conversation itself: after the AI proposes a memory, show an inline card where the owner can click Approve or Not now without opening settings; approval remains the owner's click and AI gets no approve tool. For now review still happens under Awaiting your review in settings.
 - M1 polish: installer-style setup, easier manual setup for DSH, submit the public marketplace entry after the new-repository age requirement is met.
 - Verify Codex, Claude Code, and Antigravity templates end-to-end (not yet tested).
 - Encrypted backup/restore and Markdown round-trip import.

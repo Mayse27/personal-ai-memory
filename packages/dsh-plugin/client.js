@@ -245,6 +245,7 @@ window.__ModuleLoader__.load({
 .pai-cat-about { background: rgba(37, 99, 235, .11); color: var(--pai-blue); }
 .pai-cat-work { background: rgba(16, 185, 129, .12); color: var(--pai-green); }
 .pai-cat-project { background: rgba(139, 92, 246, .12); color: #7c3aed; }
+.pai-cat-persona { background: rgba(225, 29, 72, .10); color: var(--pai-rose); }
 .pai-cat-recent { background: rgba(245, 158, 11, .14); color: var(--pai-amber); }
 .pai-cat-none { background: rgba(100, 116, 139, .13); color: var(--pai-text2); }
 .pai-record-actions { display: flex; align-items: center; gap: 2px; }
@@ -358,6 +359,7 @@ window.__ModuleLoader__.load({
 .pai-cat-about { background:color-mix(in srgb,var(--pai-blue) 12%,transparent); color:var(--pai-blue); }
 .pai-cat-work { background:color-mix(in srgb,var(--pai-green) 12%,transparent); color:var(--pai-green); }
 .pai-cat-project { background:rgba(139,112,190,.13); color:#9875c5; }
+.pai-cat-persona { background:color-mix(in srgb,var(--pai-rose) 11%,transparent); color:var(--pai-rose); }
 .pai-cat-recent { background:color-mix(in srgb,var(--pai-amber) 13%,transparent); color:var(--pai-amber); }
 .pai-cat-none { background:rgba(128,139,153,.13); color:var(--pai-text2); }
 .pai-badge-violet,.pai-bg-violet { color:#9875c5; }
@@ -423,7 +425,7 @@ window.__ModuleLoader__.load({
 .pai-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
 .pai-search:focus-within { border-color: #8e84df; box-shadow: 0 0 0 3px rgba(130,120,220,.12); }
 .pai-empty-icon { color: #8278dc; background: rgba(130,120,220,.12); }
-.pai-cat-about,.pai-cat-work,.pai-cat-project,.pai-cat-recent,.pai-cat-none {
+.pai-cat-about,.pai-cat-work,.pai-cat-project,.pai-cat-persona,.pai-cat-recent,.pai-cat-none {
   background: rgba(130,120,220,.09); color: var(--pai-text2);
 }
 .pai-badge-violet,.pai-bg-violet { color: #8278dc; }
@@ -528,10 +530,11 @@ window.__ModuleLoader__.load({
       about_owner: { label: '关于主人', cls: 'pai-cat-about' },
       work_experience: { label: '工作经验', cls: 'pai-cat-work' },
       project_decision: { label: '项目与决策', cls: 'pai-cat-project' },
+      agent_persona: { label: 'AI 人设', cls: 'pai-cat-persona' },
       recent_happenings: { label: '最近干了什么', cls: 'pai-cat-recent' },
       uncategorized: { label: '未分区', cls: 'pai-cat-none' },
     };
-    const CAT_KEYS = ['about_owner', 'work_experience', 'project_decision', 'recent_happenings'];
+    const CAT_KEYS = ['about_owner', 'work_experience', 'project_decision', 'agent_persona', 'recent_happenings'];
     const normCat = (c) => (CATS[c] && c !== 'uncategorized' ? c : 'uncategorized');
     const catOf = (r) => (CATS[normCat(r && r.category)] || CATS.uncategorized);
 
@@ -719,7 +722,7 @@ window.__ModuleLoader__.load({
               h('select', { className: 'pai-select', value: form.category, required: true, onChange: (e) => set('category', e.target.value) },
                 form.category === '' ? h('option', { value: '', disabled: true }, '请选择一个分区') : null,
                 ...CAT_KEYS.map((k) => h('option', { key: k, value: k }, CATS[k].label))),
-              h('span', { className: 'pai-field-hint' }, '关于主人是稳定的个人情况；项目与决策放项目里的取舍；最近干了什么记琐事。')),
+              h('span', { className: 'pai-field-hint' }, '关于主人是稳定的个人情况；项目与决策放做过的项目和取舍原因；AI 人设记你批准的简短设定（名字、称呼、语气、脾气、相处边界），确认后会常驻；最近干了什么记琐事。')),
             h('label', { className: 'pai-field' },
               h('span', { className: 'pai-field-label' }, '谁能看到'),
               h('select', { className: 'pai-select', value: form.sensitivity, onChange: (e) => set('sensitivity', e.target.value) },
@@ -1011,7 +1014,7 @@ window.__ModuleLoader__.load({
 
       const records = useMemo(() => (data && Array.isArray(data.records) ? data.records : []), [data]);
       const categoryCounts = useMemo(() => {
-        const counts = { all: records.length, about_owner: 0, work_experience: 0, project_decision: 0, recent_happenings: 0, uncategorized: 0 };
+        const counts = { all: records.length, about_owner: 0, work_experience: 0, project_decision: 0, agent_persona: 0, recent_happenings: 0, uncategorized: 0 };
         for (const r of records) counts[normCat(r.category)] += 1;
         return counts;
       }, [records]);
