@@ -2,7 +2,7 @@
 
 本地加密长期记忆的 DSH 插件：在设置里审阅 AI 提议、维护已确认的记忆，并把相关的已确认记忆自动召回进对话。
 
-> 早期技术预览（M0，Windows）。本插件在 DSH `0.3.0-rc.3` 的开发环境中做过端到端验证；DSH 插件市场的公开收录尚未提交。Codex / Claude Code / Antigravity 的连接模板还没实测。
+> 早期技术预览（M0，Windows）。本插件在 DSH `0.3.0-rc.3` 的开发环境中做过端到端验证；DSH 插件市场的公开收录尚未提交。Codex / Claude Code / Antigravity 各自用独立 token 连同一正式库的 stdio MCP 调用已验证，界面内逐项点选仍待人工体验。
 
 ## 它做什么
 
@@ -28,11 +28,11 @@ $Vault = Join-Path $env:LOCALAPPDATA 'PersonalAI\vault'
 & $Core add-agent $Vault dsh work,personal
 ```
 
-`init` 打印的恢复密钥只显示一次，请离线保存，不要放进聊天、代码仓库或这个插件的配置。`add-agent` 打印的 agent token 也只显示一次，只放在本机 DSH 的插件配置里。
+`add-agent` 打印的 agent token 只显示一次，只放在本机 DSH 的插件配置里，不要放进聊天或代码仓库。
 
 ## 本地预览安装
 
-仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。市场收录前，可以在本机 DSH 的本地 bundle 安装流程里选择这个目录进行试用；安装后重启或重载 DSH，再打开设置里的 **Personal AI Memory** 页面。想直接让 AI 帮你装，或者需要主人亲手保存恢复密钥的完整步骤，见[安装指南](../../docs/安装指南.md)。
+仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。市场收录前，可以在本机 DSH 的本地 bundle 安装流程里选择这个目录进行试用；安装后重启或重载 DSH，再打开设置里的 **Personal AI Memory** 页面。想直接让 AI 帮你一路装完，见[安装指南](../../docs/安装指南.md)。
 
 公开发布版的 `cordis.patch.yml` 只带非敏感的默认项，`agentToken` 为空，需要你在本机配置里填入上一步拿到的 `dsh` token：
 

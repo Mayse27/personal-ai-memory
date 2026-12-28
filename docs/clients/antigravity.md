@@ -1,6 +1,6 @@
-# Antigravity 连接模板（尚未实测）
+# Antigravity 连接模板
 
-> 当前预览尚未在 Antigravity 客户端里实测。以下是标准 `mcpServers` 形态的起点；配置文件名和位置可能随 Antigravity 版本变化，以你安装的版本为准。
+> 本机已按此形态接入并验证：独立 `antigravity` token 能连上正式库、读到共享记忆，且不会注入 DSH 专属人设。配置文件名和位置仍可能随 Antigravity 版本变化，以你安装的版本为准。
 
 1. 按[主 README](../../README.md) 构建 Core、初始化库，并注册 Antigravity 专用代理：
 
@@ -26,4 +26,4 @@
 
 3. 重载或重启 Antigravity，在 MCP 工具列表里确认有 `get_profile`、`search_memory` 等工具。如果客户端不读取 `env`，请用其支持的本地环境变量方式只在该机器上注入 `PAI_AGENT_TOKEN`。
 
-和 Codex / Claude Code 模板一样，这只是可用的连接起点，不是已经过实测的承诺；真实 token 不要提交。
+**怎么用：**界面里看到的是 MCP 工具，不是独立面板；在 MCP 设置页可看连接状态和工具清单。想看记忆就在对话里说「小本本里关于我的都有啥」，模型会调工具直接答你。要让 AI 记住，说「记住……」即可，提议进 DSH 小本本的「待你确认」后由主人点头生效。真实 token 不要提交。

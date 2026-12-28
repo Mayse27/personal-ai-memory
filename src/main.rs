@@ -31,14 +31,12 @@ fn main() {
         "init" => (|| {
             let dir = args.get(1).ok_or("usage: personalai init <dir>")?;
             let key = match std::env::var("PAI_MASTER_KEY") { Ok(h) => MasterKey::from_hex(&h)?, Err(_) => MasterKey::generate() };
-            let (v, recovery) = Vault::create(Path::new(dir), Some(key.clone()))?;
+            let (v, _recovery) = Vault::create(Path::new(dir), Some(key.clone()))?;
             let blob = dpapi::protect(&key.0)?;
             fs::write(Path::new(dir).join("key.dpapi"), blob).map_err(|x| format!("write key.dpapi: {x}"))?;
             println!("vault created: {}", v.dir.join("vault.db").display());
             println!("vault_id: {}", v.vault_id);
             println!("DPAPI key protector: key.dpapi (CurrentUser). This is per-user at-rest protection, not isolation from malware running as this user.");
-            println!("RECOVERY KEY (offline backup, shown once; store offline, never give to an agent):");
-            println!("{recovery}");
             Ok(())
         })(),
         "add-agent" => (|| {

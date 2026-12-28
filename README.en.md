@@ -41,24 +41,21 @@ Keep the card short and stable: no secrets, private details, or rules that only 
 
 Sensitivity: `work` / `personal` may be read by AI agents only within the levels you granted; `private` / `restricted` are owner-only and never recalled or returned to an AI. AI can only raise sensitivity from `work` to `personal` in a proposal — it cannot mark something `private` / `restricted` or lower a level. **AI proposes; you decide.** It can never approve, edit confirmed memories, export, or delete.
 
-## Install it by asking your AI
+## Install it by sending one message to your AI
 
-**In plain words, there are only three steps.** (1) Give the whole prompt below to an AI that can operate your computer. (2) It checks Git, Rust, and DSH; if it needs to download or install something, it will first tell you what and where and wait for your OK. (3) When it is time to create the vault, it pauses and hands you a command. Run that yourself in PowerShell, save the recovery key that is shown only once, then tell the AI to continue — it finishes the setup and checks that the notebook works.
-
-**Easiest route: don't study the commands — let an AI that can operate your computer do the install.** Copy the prompt below into a fresh DSH NEXT chat on Windows (the only setup tested end-to-end so far):
+Copy the line below into a chat with an AI that can operate your computer (a fresh DSH NEXT chat works). It installs everything and verifies it on its own — no terminal, no manual steps for you:
 
 ```text
 Please install Personal AI Memory (my personal AI notebook) on this Windows PC into DSH NEXT. The repository is https://github.com/Mayse27/personal-ai-memory .
-Read README.md, docs/安装指南.md, and packages/dsh-plugin/README.md first, then follow the installation guide as my assistant:
-1. Check Git, Rust/Cargo, and DSH. Before downloading or installing any missing tool, tell me what it is, where it goes, and wait for my approval.
-2. Build the Rust core, install it under %LOCALAPPDATA%\PersonalAI, and register an agent identity for DSH only.
-3. Stop when it is time to create the vault: give me the command so I can run it myself in a terminal and save the recovery key that is shown only once. You only confirm that creation succeeded; do not read, repeat, or remember the key.
-4. After I say I saved it, continue. Put the agent token only into the local DSH configuration; never paste it into chat or the repository.
-5. Verify that DSH settings shows Personal AI Memory, the page opens, and auto-recall works.
-At every step tell me in plain language: what you are doing now, did it work, what I need to click or run, and what failed if it did not. Don't change unrelated files, don't overwrite an existing vault, and don't dump a pile of technical choices on me at once.
+Read README.md, docs/安装指南.md, and packages/dsh-plugin/README.md first, then finish the install and verification without stopping to ask me:
+1. Check Git, Rust/Cargo, and DSH; install whatever is missing locally without waiting for approval.
+2. Build the Rust core, install it under %LOCALAPPDATA%\PersonalAI, create the vault, and register an agent identity for DSH only.
+3. Install the DSH plugin and put the agent token only into the local DSH configuration; never paste it into chat or the repository.
+4. Verify that DSH settings shows Personal AI Memory, the page opens, and auto-recall works.
+5. Tell me in plain language whether it worked, what you verified, and any raw error if it failed. Don't change unrelated files or overwrite an existing vault.
 ```
 
-The step-by-step Chinese guide for humans and AI assistants is [`docs/安装指南.md`](docs/安装指南.md). **Only Windows + the DSH plugin are verified end-to-end.** Codex, Claude Code, and Antigravity connection templates are included but untested; the DSH marketplace listing is not live yet.
+The step-by-step Chinese guide for humans and AI assistants is [`docs/安装指南.md`](docs/安装指南.md). Codex, Claude Code, and Antigravity connect to the same vault with their own tokens; templates are in `docs/clients/`. The DSH marketplace listing is not submitted yet.
 
 ## Screenshots
 
@@ -84,7 +81,7 @@ DSH plugin (packages/dsh-plugin)      or the experimental Windows tray app
 
 - **One store, one transaction boundary.** Records, versions, proposals, audit metadata, and settings live in the same encrypted SQLite database. A change commits in a single transaction; there are no scattered Markdown truth files or cross-file rename dances. SQLite WAL handles crash recovery.
 - **Content encryption.** Memory fields are sealed with XChaCha20-Poly1305 before being written. Associated data binds ciphertext to `vault | record | version | purpose`, so ciphertext cannot be swapped between records or versions. Requires the current Windows DPAPI user context to unwrap the stored key, or an explicitly supplied `PAI_MASTER_KEY` / `PAI_RECOVERY_KEY` for development and recovery.
-- **Key protection.** On Windows the vault master key is wrapped with DPAPI (`CurrentUser`) in `key.dpapi`. Vault creation prints a printable recovery key once; store it offline, never paste it into an AI chat. There is no in-app reveal/rotate command in this preview — save it at creation time.
+- **Key protection.** On Windows the vault master key is wrapped with DPAPI (`CurrentUser`) in `key.dpapi`, so daily unlocking is automatic and needs no key from the user. A disaster-recovery channel for when DPAPI cannot open `key.dpapi` stays in the core; it is not part of installation and is never printed into chat or logs.
 - **Search without plaintext spill.** The FTS5 full-text index lives in an in-memory SQLite database built from decrypted active records after unlock, and refreshed before reads when another process committed to the vault. If the incremental in-memory update fails after a commit, Core rebuilds the index from the decrypted records. No term-level index is written to disk. Search uses Unicode tokenization plus CJK bigrams so short Chinese queries work. Ranking is deterministic BM25; there are no embeddings or network calls.
 - **Soft delete first.** Deleting a record moves it to the recycle bin; purging removes the record and its versions, and drops it from the in-memory index. Existing plaintext exports are outside the vault's reach and are called out in the UI.
 - **Metadata-only audit trail.** Audit entries carry event metadata and keyed fingerprints, never memory text. Fingerprints use a vault-derived HMAC key rather than an unkeyed hash of low-entropy content.
@@ -129,7 +126,7 @@ New-Item -ItemType Directory -Force $App | Out-Null
 Copy-Item .\target\release\personalai.exe (Join-Path $App 'personalai-core.exe')
 $Vault = Join-Path $App 'vault'
 
-# Create the vault. Save the recovery key shown at the end somewhere offline.
+# Create the vault.
 & (Join-Path $App 'personalai-core.exe') init $Vault
 
 # Register one agent identity per client. Copy each token into that client's
@@ -137,7 +134,7 @@ $Vault = Join-Path $App 'vault'
 & (Join-Path $App 'personalai-core.exe') add-agent $Vault dsh work,personal
 ```
 
-Then point your client at the core. Full templates: [DSH plugin](packages/dsh-plugin/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md). All three non-DSH templates use a standard stdio MCP command and have not been verified live yet. The MCP subcommand is `serve <vault>`; authentication comes from `PAI_AGENT_TOKEN` in the child environment, never from a token passed as an argument.
+Then point your client at the core. Full templates: [DSH plugin](packages/dsh-plugin/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md). All three non-DSH templates use a standard stdio MCP command and were verified with their own tokens against the same vault, reading shared memories without the DSH-only persona; per-client UI clicking is still pending manual review. The MCP subcommand is `serve <vault>`; authentication comes from `PAI_AGENT_TOKEN` in the child environment, never from a token passed as an argument.
 
 ### Owner CLI cheat sheet
 

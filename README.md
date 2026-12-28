@@ -9,7 +9,7 @@
 <p align="center"><strong>本地优先、加密落盘的 AI 长期记忆。</strong><br>
 记住关于你的信息、用得上的工作经验、做过的项目和取舍、你定下的 AI 人设，还有最近发生的事——数据留在你自己的机器上，只有在你点头后才交给 AI。</p>
 
-> **状态：**早期技术预览（M0，Windows 优先）。Rust 标准输入输出 MCP 核心和 DSH 插件已经可用；DSH 插件市场的收录还在等待提交。下面附带了 Codex、Claude Code 和 Antigravity 的连接模板，但目前只有 DSH 插件做了端到端验证。
+> **状态：**早期技术预览（M0，Windows 优先）。Rust 标准输入输出 MCP 核心和 DSH 插件已经可用；DSH 插件市场的收录还在等待提交。下方 Codex、Claude Code 和 Antigravity 的连接模板已用各自独立 token 验证能连上同一正式库、读到共享记忆且不带 DSH 专属人设；各客户端界面内的逐项点选操作仍待人工体验。
 
 ## 先用大白话说：它是干嘛的
 
@@ -49,30 +49,21 @@
 - `private` / `restricted`：只给你自己看，能在本地界面里翻到，但不会被任何 AI 读到，也不会自动召回。AI 可以请求把一条 `work` 提升为 `personal`，但不能把提议标成 `private` / `restricted`，也不能降低级别。
 - **AI 只能提议。** 它不能批准、不能直接编辑已确认的记忆，也不能导出或删除。改不改，由你在本地界面或主人 CLI 里显式决定。
 
-## 怎么装？不用懂命令，把这段话发给你的 AI
+## 怎么装？把下面这句话发给你的 AI，就没你的事了
 
-**人话版就三步：**
-
-1. 找一个能替你操作电脑的 AI，把下面整段话复制给它。
-2. 它会自己检查 Git、Rust 和 DSH；缺什么、要下载什么，会先跟你说清楚，你点同意就行。
-3. 到创建记忆库那一步它会停一下，给你一条命令。你自己在 PowerShell 里运行，把只显示一次的恢复密钥抄到安全的地方，回来说“好了”，剩下交给它装完并验收。
-
-**最省事的办法：不用自己研究命令，让能操作电脑的 AI 来装。** 复制下面整段，发给你的 AI 新对话（当前只实测了 Windows + DSH，推荐在 DSH NEXT 里这么干）：
+复制这一段，发给能操作电脑的 AI（DSH NEXT 里新开一个对话就行），它会自己装完并验收，中间不用你开终端、不用抄任何东西：
 
 ```text
 请帮我在 Windows 电脑上安装 Personal AI Memory（个人 AI 小本本），仓库是 https://github.com/Mayse27/personal-ai-memory ，装进 DSH NEXT。
-先读仓库的 README.md、docs/安装指南.md 和 packages/dsh-plugin/README.md，再按里面的步骤替我装：
-1. 检查 Git、Rust/Cargo 和 DSH；缺工具、需要下载或许可时，先告诉我装什么、装到哪里，等我同意。
-2. 构建 Rust Core，安装到 %LOCALAPPDATA%\PersonalAI，再注册一个只给 DSH 用的代理。
-3. 到创建记忆库这一步先停下：把要运行的命令发给我，让我自己在终端里运行、亲眼保存只显示一次的恢复密钥；你只确认“创建成功”，别读取、复述或记下密钥。
-4. 我回来以后你再继续：agent token 只写进本机 DSH 配置，不要贴在对话里，也不要写进仓库。
-5. 装好后检查：设置里能看到 Personal AI Memory，界面能打开，自动召回有结果。
-6. 每一轮用大白话告诉我：现在在干什么、成没成、要我做哪一下、失败了是什么现象。别改我的无关文件，别覆盖已有的记忆库，也别让我一次面对一堆技术选项。
+先读仓库的 README.md、docs/安装指南.md 和 packages/dsh-plugin/README.md，然后一路替我装完、验好，中间不用停下来问我：
+1. 检查 Git、Rust/Cargo 和 DSH；缺什么就自己下载安装到本机，不用等我同意。
+2. 构建 Rust Core，安装到 %LOCALAPPDATA%\PersonalAI，自己创建记忆库、注册一个只给 DSH 用的代理。
+3. 装好 DSH 插件、把 agent token 只写进本机 DSH 配置，不要贴在对话里，也不要写进仓库。
+4. 装好后自己检查：设置里能看到 Personal AI Memory，界面能打开，自动召回有结果。
+5. 用大白话告诉我装好了没、验过哪几项、失败时是什么现象。别改我的无关文件，别覆盖已有的记忆库。
 ```
 
-你只需要在它停下来要恢复密钥时，自己打开 PowerShell 运行它给的命令，把那一串恢复密钥抄到离线的地方；回来说一声“好了”，剩下的让它接着做。它可能会请你点几次“允许”，因为装工具、写文件需要你授权。
-
-不想让 AI 动手、或者它卡住了，就看[安装指南](docs/安装指南.md)里的手动步骤。**目前只有 Windows + DSH 插件这条路做过端到端实测**；Codex、Claude Code、Antigravity 只有连接模板，还没实测，DSH 市场也还没上架。
+全程你只管等结果。想自己一步步来，或者 AI 卡住了，就看[安装指南](docs/安装指南.md)里的手动步骤。Codex、Claude Code、Antigravity 各自用独立 token 连同一个库，连接模板见 `docs/clients/`；DSH 市场条目还没提交。
 
 ## 界面截图
 
@@ -98,7 +89,7 @@ DSH 插件（packages/dsh-plugin）      或实验性的 Windows 托盘程序
 
 - **一个库，一个事务边界。** 记录、版本、提议、审计元数据与设置都放在同一个加密 SQLite 数据库里。一次修改在一个事务里提交；没有散落的 Markdown 真相文件，也没有跨文件重命名接力。崩溃恢复交给 SQLite WAL。
 - **正文加密。** 记忆字段在写入前会用 XChaCha20-Poly1305 逐条封装。关联数据把密文绑定到 `vault | record | version | purpose`，所以密文没法在记录或版本之间调包。解锁需要当前 Windows 用户的 DPAPI 来解开保存的钥匙，或在开发/恢复场景里显式提供 `PAI_MASTER_KEY` / `PAI_RECOVERY_KEY`。
-- **钥匙保护。** 在 Windows 上，库主钥匙用 DPAPI（`CurrentUser`）包在 `key.dpapi` 里。创建库时只打印一次可抄写的恢复密钥；请离线保存，别把它贴进 AI 聊天。当前预览没有应用内重新查看或轮换恢复密钥的命令——创建时记得存好。
+- **钥匙保护。** 在 Windows 上，库主钥匙用 DPAPI（`CurrentUser`）包在 `key.dpapi` 里，日常解锁自动完成，不需要用户手动保管的密钥。DPAPI 打不开时（重装系统、换账户）的灾备通道留在 Core 里，不参与安装流程，也不会打印进对话或日志。
 - **搜索不把明文落盘。** FTS5 全文索引活在一个内存 SQLite 库里，解锁后从解密出来的有效记录构建；如果别的进程提交了新内容，读取前会刷新。如果提交后的内存增量更新失败，Core 会从解密记录重建索引。磁盘上没有词项级索引。搜索使用 Unicode 分词加中文二元组，所以很短的中文查询也能用。排序是确定性的 BM25；没有嵌入模型，也不联网。
 - **先软删除。** 删除记录先移进回收站；彻底清除会删掉记录及其版本，并把它从内存索引里移除。已经导出的明文文件在库的保护范围之外，界面里会明确提醒这一点。
 - **只记元数据的审计链。** 审计条目只带事件元数据和带密钥的指纹，永远不记记忆正文。指纹用从库派生的 HMAC 密钥，而不是对低熵内容做无密钥哈希。
@@ -143,7 +134,7 @@ New-Item -ItemType Directory -Force $App | Out-Null
 Copy-Item .\target\release\personalai.exe (Join-Path $App 'personalai-core.exe')
 $Vault = Join-Path $App 'vault'
 
-# 创建记忆库。把最后打印的恢复密钥保存到离线的地方。
+# 创建记忆库。
 & (Join-Path $App 'personalai-core.exe') init $Vault
 
 # 给每个 AI 客户端注册一个独立代理身份。把各自的一次性 token 只放进
@@ -151,7 +142,7 @@ $Vault = Join-Path $App 'vault'
 & (Join-Path $App 'personalai-core.exe') add-agent $Vault dsh work,personal
 ```
 
-然后把客户端指到 Core。完整模板：[DSH 插件](packages/dsh-plugin/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md)。三个非 DSH 模板都使用标准的 stdio MCP 启动命令，尚未经过真实客户端验证。MCP 子命令是 `serve <vault>`；认证 token 从子进程环境变量 `PAI_AGENT_TOKEN` 读取，不从命令行参数传。
+然后把客户端指到 Core。完整模板：[DSH 插件](packages/dsh-plugin/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md)。三个非 DSH 模板都使用标准的 stdio MCP 启动命令，已经用各自独立 token 验证连上同一正式库、读到共享记忆且不带 DSH 专属人设；各客户端界面内的逐项点选仍待人工体验。MCP 子命令是 `serve <vault>`；认证 token 从子进程环境变量 `PAI_AGENT_TOKEN` 读取，不从命令行参数传。
 
 ### 主人 CLI 速查
 
@@ -231,13 +222,14 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露八个面向代理的 MC
 - 五个记忆分区（含独立的 `agent_persona` / AI 人设）；只有主人确认的人设才进入常驻封套，和关于主人的核心档案共享 30% 召回预算，人设优先；未确认、私密/受限或未授权的一律不注入。
 - stdio MCP 握手、工具列表、提议 → 主人审阅 → 批准/拒绝流程，读工具与撤回。
 - DSH 插件：设置页界面、自动召回、待审决定、已确认记忆编辑、明文导出和本地诊断。
+- Codex / Claude Code / Antigravity：三个独立 agent token 共用正式库，stdio MCP 调用实测通过，人设标签 `agent:dsh` 只对 DSH 注入，其余客户端拉到的是共享记忆与各自原生人设。
 - 实验性的 Windows 托盘程序（`src/bin/personalai_tray.rs`，独立于核心快速开始之外）：系统托盘菜单加原生记忆窗口，用 `--bin personalai-tray` 构建。从仓库根目录运行 `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"`，这样它才能找到 `assets/`；托盘不在已验证的 MCP/插件路径里，图标和文案还在打磨。
 
 **接下来的有用步骤**
 
 - 在对话里直接确认：AI 提议后弹出内联卡片，主人当场点“同意”或“先不要”，不用再进设置页；审批仍是主人的点击，AI 没有批准工具。当前还需要到设置页的「待你确认」里审阅。
 - M1 打磨：安装器式引导、更方便的 DSH 手动配置、等新仓库满足市场库龄要求后提交公开市场条目。
-- 对 Codex、Claude Code 和 Antigravity 模板做端到端验证（目前尚未实测）。
+- 在 Codex / Claude Code / Antigravity 的界面里做一轮人工点选体验，确认工具列表和 `/mcp` 状态展示符合预期。
 - 加密备份/恢复与 Markdown 往返导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。
 - 可选的嵌入模型，**只在内存里运行**，可配置且默认关闭，用于语义召回。

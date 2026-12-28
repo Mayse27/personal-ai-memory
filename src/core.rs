@@ -218,8 +218,9 @@ impl Vault {
         e(conn.query_row("PRAGMA data_version", [], |r| r.get(0)))
     }
 
-    /// Create a new vault. Returns (vault, recovery_key). The caller MUST show the recovery key
-    /// to the owner once; the core never stores it in plaintext.
+    /// Create a new vault. Returns (vault, recovery_key); the core never stores the key in plaintext.
+    /// The recovery key is only a disaster-recovery channel when DPAPI cannot open `key.dpapi`;
+    /// the CLI does not print it, so an automated install never exposes it to chat or logs.
     pub fn create(dir: &Path, key: Option<MasterKey>) -> Result<(Vault, String), String> {
         fs::create_dir_all(dir).map_err(|x| format!("create vault dir: {x}"))?;
         let db = dir.join("vault.db");
