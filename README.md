@@ -11,6 +11,8 @@
 
 > **状态：**早期技术预览（M0，Windows 优先）。Rust 标准输入输出 MCP 核心和 DSH 插件已经可用；DSH 插件市场的收录还在等待提交。下方 Codex、Claude Code 和 Antigravity 的连接模板已用各自独立 token 验证能连上同一正式库、读到共享记忆且不带 DSH 专属人设；各客户端界面内的逐项点选操作仍待人工体验。
 
+<p align="center"><a href="https://github.com/Mayse27/personal-ai-memory/tree/main#%E6%80%8E%E4%B9%88%E8%A3%85%E6%8A%8A%E4%B8%8B%E9%9D%A2%E8%BF%99%E5%8F%A5%E8%AF%9D%E5%8F%91%E7%BB%99%E4%BD%A0%E7%9A%84-ai%E5%B0%B1%E6%B2%A1%E4%BD%A0%E7%9A%84%E4%BA%8B%E4%BA%86"><strong>安装</strong></a></p>
+
 ## 先用大白话说：它是干嘛的
 
 把它想成一个**只属于你、上了锁的小本本**，专门替 AI 记那些“下次还会用到”的话。
