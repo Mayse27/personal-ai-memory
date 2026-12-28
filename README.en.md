@@ -11,6 +11,44 @@ Personal profile, practical experience, project decisions, and recent events —
 
 > **Status:** early technical preview (M0, Windows first). The Rust stdio MCP core and the DSH plugin are usable; the DSH marketplace listing is pending. Client templates for Codex, Claude Code, and Antigravity are included below, but only the DSH plugin integration has been verified end-to-end so far.
 
+## In plain English
+
+Think of it as a **small locked notebook that belongs only to you**, there to help AI remember the few things worth carrying into the next chat.
+
+Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; the last project dropped an option for a specific reason. This notebook keeps those conclusions on your own computer and hands the relevant ones back the next time they matter. It does not archive whole conversations or crawl your disk — only a small set of useful facts, and **nothing becomes official until you approve it**.
+
+1. **Chat normally, ask it to remember.** For example: "Remember that I dislike cilantro" or "This project is going with option A because…". The AI can only write a **pending note**; it cannot edit official memory directly.
+2. **You approve; then it sticks.** For now, open DSH settings → Personal AI Memory → **Awaiting your review**, check what it wants to remember, and click Approve. A confirmation card inside the chat itself is a planned UX improvement, not built yet.
+3. **Next time it comes along automatically.** Relevant, approved memories are recalled into new conversations. Add, edit, or delete them yourself under **Remembered**; accidental deletes can be recovered from the recycle bin.
+
+### What belongs in it
+
+| Category (internal name) | Plain-language label | Example |
+|---|---|---|
+| `about_owner` | **About the owner** (stable facts and preferences about you) | "I want the conclusion first, plus concrete examples." |
+| `work_experience` | **Work experience** (reusable methods and lessons learned) | "On this machine, cargo's Schannel backend fails; a local HTTP mirror works." |
+| `project_decision` | **Project decisions** (what was decided and why) | "Vault uses one encrypted SQLite store as the only commit point." |
+| `recent_happenings` | **Recently happening** (what is in progress, pending, or next) | "Waiting for the plugin marketplace listing to age past 24 hours." |
+
+Sensitivity: `work` / `personal` may be read by AI agents only within the levels you granted; `private` / `restricted` are owner-only and never recalled or returned to an AI. AI can only raise sensitivity from `work` to `personal` in a proposal — it cannot mark something `private` / `restricted` or lower a level. **AI proposes; you decide.** It can never approve, edit confirmed memories, export, or delete.
+
+## Install it by asking your AI
+
+**Easiest route: don't study the commands — let an AI that can operate your computer do the install.** Copy the prompt below into a fresh DSH NEXT chat on Windows (the only setup tested end-to-end so far):
+
+```text
+Please install Personal AI Memory on this Windows PC. The repository is https://github.com/Mayse27/personal-ai-memory .
+Read README.md, docs/安装指南.md, and packages/dsh-plugin/README.md first, then follow the installation guide as my assistant:
+1. Check Git, Rust/Cargo, and DSH. Before downloading or installing any missing tool, tell me what it is, where it goes, and wait for my approval.
+2. Build the Rust core, install it under %LOCALAPPDATA%\PersonalAI, and register an agent identity for DSH only.
+3. Stop when it is time to create the vault: give me the command so I can run it myself in a terminal and save the recovery key that is shown only once. You only confirm that creation succeeded; do not read, repeat, or remember the key.
+4. After I say I saved it, continue. Put the agent token only into the local DSH configuration; never paste it into chat or the repository.
+5. Verify that DSH settings shows Personal AI Memory, the page opens, and auto-recall works.
+Tell me in plain language after each step: did it work, and what failed if not. Don't change unrelated files or overwrite an existing vault.
+```
+
+The step-by-step Chinese guide for humans and AI assistants is [`docs/安装指南.md`](docs/安装指南.md). **Only Windows + the DSH plugin are verified end-to-end.** Codex, Claude Code, and Antigravity connection templates are included but untested; the DSH marketplace listing is not live yet.
+
 ## Screenshots
 
 Real headless-browser captures of the published plugin frontend and host route talking to the Rust core, using a disposable **synthetic demo vault** (`演示库 · 合成数据`). No personal vault data is shown.
@@ -20,23 +58,6 @@ Real headless-browser captures of the published plugin frontend and host route t
 | ![Pending review cards in Personal AI Memory](docs/screenshots/01-pending.png) | ![Confirmed memories in Personal AI Memory](docs/screenshots/02-records.png) | ![Data and export settings in Personal AI Memory](docs/screenshots/03-data.png) |
 
 The explicit plaintext-export confirmation dialog is in [`docs/screenshots/04-export-confirm.png`](docs/screenshots/04-export-confirm.png).
-
-## What it remembers
-
-Personal AI Memory is not another document folder or knowledge-base crawler. It remembers the **small number of things worth carrying into the next conversation**:
-
-| Category | What belongs here | Example |
-|---|---|---|
-| `about_owner` | Stable facts and preferences about you | "Prefers direct answers and concrete examples." |
-| `work_experience` | Reusable lessons from work | "On this machine, cargo's Schannel backend fails; a local HTTP mirror works." |
-| `project_decision` | Decisions and their reasons | "Vault uses one encrypted SQLite store as the only commit point." |
-| `recent_happenings` | Recent events and follow-ups | "Waiting for the plugin marketplace listing to age past 24 hours." |
-
-Each item also has a sensitivity level: `work`, `personal`, `private`, or `restricted`.
-
-- `work` / `personal` can be read by an authorized AI agent within the levels you granted it.
-- `private` / `restricted` stay owner-only: they are visible to you in the local notebook UI, but are excluded from agent-facing reads and automatic recall. An AI may raise `work` to `personal`, but cannot mark a proposal `private` / `restricted` or lower sensitivity.
-- AI agents only **propose** changes. They cannot approve them, edit confirmed memories, export, or delete. Confirmed memories change only by an explicit owner action in the local notebook UI or owner CLI.
 
 ## How it works
 
@@ -188,6 +209,8 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 
 **Useful next steps**
 
+- Confirm in the conversation itself: after the AI proposes a memory, show an inline card where the owner can click Approve or Not now without opening settings; approval remains the owner's click and AI gets no approve tool.
+- Give agent persona its own partition: store only a concise owner-approved persona (name, address, tone, boundaries) and inject it as an always-on layer instead of cramming a long prompt into the recall pack.
 - M1 polish: installer-style setup, easier manual setup for DSH, submit the public marketplace entry after the new-repository age requirement is met.
 - Verify Codex, Claude Code, and Antigravity templates end-to-end (not yet tested).
 - Encrypted backup/restore and Markdown round-trip import.

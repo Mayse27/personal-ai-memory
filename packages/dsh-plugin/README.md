@@ -31,7 +31,7 @@ $Vault = Join-Path $env:LOCALAPPDATA 'PersonalAI\vault'
 
 ## 本地预览安装
 
-仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。市场收录前，可以在本机 DSH 的本地 bundle 安装流程里选择这个目录进行试用；安装后重启或重载 DSH，再打开设置里的 **Personal AI Memory** 页面。
+仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。市场收录前，可以在本机 DSH 的本地 bundle 安装流程里选择这个目录进行试用；安装后重启或重载 DSH，再打开设置里的 **Personal AI Memory** 页面。想直接让 AI 帮你装，或者需要主人亲手保存恢复密钥的完整步骤，见[安装指南](../../docs/安装指南.md)。
 
 公开发布版的 `cordis.patch.yml` 只带非敏感的默认项，`agentToken` 为空，需要你在本机配置里填入上一步拿到的 `dsh` token：
 
