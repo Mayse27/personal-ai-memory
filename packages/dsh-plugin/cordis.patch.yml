@@ -1,0 +1,8 @@
+- insert:
+    - id: personalai-dsh
+      name: dsh-personal-ai-memory
+      config:
+        demo: false
+        autoRecall: true
+        recallBudget: 6000
+        agentToken: ''

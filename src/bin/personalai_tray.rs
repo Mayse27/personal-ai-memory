@@ -1,0 +1,1613 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+//! PersonalAI M1b · Personal AI Memory
+//! A tiny native Windows tray window. No WebView, no Electron, no network:
+//! only Win32 + the same Rust Vault core as the MCP server.
+//!
+//! Window close hides to the tray. "退出并上锁" destroys the window, drops the
+//! Vault (zeroizing its master key) and exits — which clears the plaintext index.
+//! Owner approvals happen only here or in the owner CLI; never through MCP.
+
+#[cfg(windows)]
+mod win {
+    #![allow(unsafe_op_in_unsafe_fn)]
+    use personalai::core::{MemoryRecord, ProposalStored, Vault};
+    use personalai::crypto::{self, MasterKey};
+    use personalai::dpapi;
+    use std::ffi::c_void;
+    use std::fs::{self, OpenOptions};
+    use std::io::Write;
+    use std::mem::{size_of, zeroed};
+    use std::path::{Path, PathBuf};
+    use std::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicPtr, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use windows_sys::Win32::Foundation::{
+        GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    };
+    use windows_sys::Win32::Graphics::Gdi::{
+        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+        CreateRoundRectRgn, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint,
+        InvalidateRect, LineTo, MoveToEx, RestoreDC, RoundRect, SaveDC, ScreenToClient, SelectObject,
+        SetBkMode, SetTextColor, SetWindowRgn, UpdateWindow, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
+        DT_CALCRECT, DT_CENTER, DT_EDITCONTROL, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
+        DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL, FW_SEMIBOLD, HDC, HFONT,
+        HGDIOBJ, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::UI::HiDpi::{
+        GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        Shell_NotifyIconW, ShellExecuteW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
+        NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
+        DestroyWindow, DispatchMessageW, DrawIconEx, FindWindowW, GetClientRect, GetCursorPos, GetMessageW,
+        GetSystemMetrics, HICON, LoadCursorW, LoadIconW, LoadImageW, MessageBoxW, PostMessageW,
+        PostQuitMessage, RegisterClassExW, SendMessageW, SetForegroundWindow, SetTimer, ShowWindow,
+        SystemParametersInfoW, TrackPopupMenu, TranslateMessage, CS_DROPSHADOW, CS_HREDRAW,
+        CS_VREDRAW, DI_NORMAL, HTCAPTION, HTCLIENT, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON,
+        LR_LOADFROMFILE, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
+        MB_TOPMOST, MB_YESNO, MF_SEPARATOR, MF_STRING, IDYES, SM_CXSMICON, SM_CYSMICON,
+        SPI_GETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
+        WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT,
+        WM_RBUTTONUP, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_POPUP,
+    };
+
+    const APP_TITLE: &str = "Personal AI Memory · PersonalAI";
+    const WM_TRAY: u32 = WM_APP + 1;
+    const TIMER_POLL: usize = 1;
+    const MUTEX_NAME: &str = "Local\\PersonalAI.Tray.M1b";
+
+    static APP: AtomicPtr<AppState> = AtomicPtr::new(null_mut());
+
+    fn log_line(msg: &str) {
+        if let Ok(path) = std::env::var("PAI_TRAY_LOG") {
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{} {}", now_secs(), msg);
+            }
+        }
+    }
+
+    fn now_secs() -> u64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    }
+    fn now_ms() -> u64 {
+        unsafe { GetTickCount64() }
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    fn rgb(hex: u32) -> COLORREF {
+        let r = (hex >> 16) & 0xff;
+        let g = (hex >> 8) & 0xff;
+        let b = hex & 0xff;
+        r | (g << 8) | (b << 16)
+    }
+    fn c(hex: u32) -> u32 {
+        rgb(hex)
+    }
+
+    // ───────────────────────── data model ─────────────────────────
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum HitKey {
+        Approve(String),
+        Reject(String),
+        Close,
+        Export,
+        OpenFolder,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum HoverKey {
+        Approve(usize),
+        Reject(usize),
+        Close,
+        Export,
+        OpenFolder,
+    }
+
+    struct Button {
+        rect: RECT,
+        key: HitKey,
+    }
+
+    struct CardView {
+        id: String,
+        p: ProposalStored,
+        old: Option<MemoryRecord>,
+    }
+
+    struct Notice {
+        text: String,
+        error: bool,
+        until: u64,
+    }
+
+    struct AppState {
+        hwnd: HWND,
+        vault: Vault,
+        dir: PathBuf,
+        scale: f32,
+        icon_big: HICON,
+        icon_normal: HICON,
+        icon_badge: HICON,
+        icon_big_px: i32,
+        cards: Vec<CardView>,
+        records: usize,
+        signature: String,
+        scroll: i32,
+        max_scroll: i32,
+        viewport_top: i32,
+        viewport_bottom: i32,
+        buttons: Vec<Button>,
+        hover: Option<HoverKey>,
+        notice: Option<Notice>,
+        close_rect: RECT,
+        tray_added: bool,
+        tray_badge: bool,
+        tray_tip: String,
+        exiting: bool,
+        track_leave: bool,
+    }
+
+    impl AppState {
+        fn px(&self, v: f32) -> i32 {
+            (v * self.scale).round() as i32
+        }
+
+        fn owner_agent() -> personalai::core::Agent {
+            personalai::core::Agent {
+                id: "owner-ui".into(),
+                allowed: vec!["work".into(), "personal".into(), "private".into(), "restricted".into()],
+            }
+        }
+
+        /// Re-read pending proposals and summary counts. Cheap enough to poll every 700ms;
+        /// the core refreshes its in-memory index only when PRAGMA data_version changes.
+        fn refresh_data(&mut self) -> Result<bool, String> {
+            let values = self.vault.pending_proposals(None)?;
+            let mut cards = Vec::new();
+            for v in values {
+                if v.get("status").and_then(|s| s.as_str()) != Some("pending") {
+                    continue;
+                }
+                let Some(id) = v.get("id").and_then(|s| s.as_str()) else { continue };
+                let Some(payload) = v.get("payload") else { continue };
+                let p: ProposalStored = serde_json::from_value(payload.clone())
+                    .map_err(|e| format!("proposal payload parse: {e}"))?;
+                let old = if matches!(p.kind.as_str(), "update" | "forget") {
+                    p.target_id.as_ref().and_then(|tid| self.vault.get_memory(&Self::owner_agent(), tid).ok())
+                } else {
+                    None
+                };
+                cards.push(CardView { id: id.to_string(), p, old });
+            }
+            let prof = self.vault.profile(&Self::owner_agent())?;
+            let records = prof.get("visible_records").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let sig = format!(
+                "{}|{}|{}",
+                self.vault.vault_id,
+                records,
+                cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>().join(",")
+            );
+            if sig != self.signature {
+                self.signature = sig;
+                self.cards = cards;
+                self.records = records;
+                self.buttons.clear();
+                self.hover = None;
+                self.scroll = self.scroll.max(0);
+                if let Err(e) = self.update_tray() {
+                    log_line(&format!("tray update failed: {e}"));
+                }
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+
+        fn tooltip(&self) -> String {
+            if self.cards.is_empty() {
+                format!("PersonalAI · 已解锁 · {} 条记忆 · 无待审", self.records)
+            } else {
+                format!("PersonalAI · 已解锁 · {} 条待审", self.cards.len())
+            }
+        }
+
+        fn add_tray(&mut self) -> Result<(), String> {
+            let mut n = self.nid();
+            let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &mut n) };
+            if ok == 0 {
+                return Err(format!("Shell_NotifyIconW(NIM_ADD) failed: {}", unsafe { GetLastError() }));
+            }
+            self.tray_added = true;
+            self.tray_badge = !self.cards.is_empty();
+            self.tray_tip = self.tooltip();
+            // Let Windows know we support the newer tooltip semantics.
+            Ok(())
+        }
+
+        fn update_tray(&mut self) -> Result<(), String> {
+            if !self.tray_added {
+                return Ok(());
+            }
+            let tip = self.tooltip();
+            let badge = !self.cards.is_empty();
+            if tip == self.tray_tip && badge == self.tray_badge {
+                return Ok(());
+            }
+            let mut n = self.nid();
+            let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &mut n) };
+            if ok == 0 {
+                return Err(format!("Shell_NotifyIconW(NIM_MODIFY) failed: {}", unsafe { GetLastError() }));
+            }
+            self.tray_tip = tip;
+            self.tray_badge = badge;
+            Ok(())
+        }
+
+        fn nid(&self) -> NOTIFYICONDATAW {
+            let mut n: NOTIFYICONDATAW = unsafe { zeroed() };
+            n.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+            n.hWnd = self.hwnd;
+            n.uID = 1;
+            // Legacy v0 callback format: lParam carries WM_LBUTTONUP / WM_RBUTTONUP,
+            // which is what wndproc below handles. NIF_SHOWTIP is only valid together
+            // with an explicit uVersion; leaving it set with version 0 makes
+            // Shell_NotifyIconW(NIM_ADD) fail with ERROR_ACCESS_DENIED.
+            n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            n.uCallbackMessage = WM_TRAY;
+            n.hIcon = if self.cards.is_empty() { self.icon_normal } else { self.icon_badge };
+            let tip: Vec<u16> = self.tooltip().encode_utf16().take(127).collect();
+            for (i, ch) in tip.iter().enumerate() {
+                n.szTip[i] = *ch;
+            }
+            n
+        }
+
+        fn remove_tray(&mut self) {
+            if self.tray_added {
+                let mut n = self.nid();
+                unsafe {
+                    Shell_NotifyIconW(NIM_DELETE, &mut n);
+                }
+                self.tray_added = false;
+                self.tray_badge = false;
+                self.tray_tip.clear();
+            }
+        }
+
+        fn set_notice(&mut self, text: impl Into<String>, error: bool) {
+            self.notice = Some(Notice { text: text.into(), error, until: now_ms() + 4800 });
+        }
+
+        fn tick(&mut self) {
+            let mut changed = match self.refresh_data() {
+                Ok(v) => v,
+                Err(e) => {
+                    log_line(&format!("poll failed: {e}"));
+                    false
+                }
+            };
+            if let Some(n) = &self.notice {
+                if now_ms() >= n.until {
+                    self.notice = None;
+                    changed = true;
+                }
+            }
+            if changed {
+                unsafe {
+                    InvalidateRect(self.hwnd, null(), 0);
+                }
+            }
+        }
+
+        fn hit_test(&self, x: i32, y: i32) -> Option<HitKey> {
+            for b in self.buttons.iter().rev() {
+                if x >= b.rect.left && x < b.rect.right && y >= b.rect.top && y < b.rect.bottom {
+                    // Card buttons are only recorded when fully inside the viewport.
+                    return Some(b.key.clone());
+                }
+            }
+            None
+        }
+
+        fn hover_for(&self, x: i32, y: i32) -> Option<HoverKey> {
+            for b in self.buttons.iter().rev() {
+                if x >= b.rect.left && x < b.rect.right && y >= b.rect.top && y < b.rect.bottom {
+                    return match &b.key {
+                        HitKey::Approve(id) => self.cards.iter().position(|c| &c.id == id).map(HoverKey::Approve),
+                        HitKey::Reject(id) => self.cards.iter().position(|c| &c.id == id).map(HoverKey::Reject),
+                        HitKey::Close => Some(HoverKey::Close),
+                        HitKey::Export => Some(HoverKey::Export),
+                        HitKey::OpenFolder => Some(HoverKey::OpenFolder),
+                    };
+                }
+            }
+            None
+        }
+
+        fn on_mouse_move(&mut self, x: i32, y: i32) {
+            let h = self.hover_for(x, y);
+            if h != self.hover {
+                self.hover = h;
+                unsafe {
+                    InvalidateRect(self.hwnd, null(), 0);
+                }
+            }
+            if !self.track_leave {
+                self.track_leave = true;
+                #[repr(C)]
+                struct TrackMouseEventRaw {
+                    cb_size: u32,
+                    flags: u32,
+                    hwnd: HWND,
+                    hover_ms: u32,
+                }
+                #[link(name = "user32")]
+                unsafe extern "system" {
+                    fn TrackMouseEvent(lp_event_track: *mut TrackMouseEventRaw) -> i32;
+                }
+                let mut t = TrackMouseEventRaw { cb_size: size_of::<TrackMouseEventRaw>() as u32, flags: 0x2, hwnd: self.hwnd, hover_ms: 0 };
+                unsafe {
+                    TrackMouseEvent(&mut t);
+                }
+            }
+        }
+
+        fn on_mouse_leave(&mut self) {
+            self.track_leave = false;
+            if self.hover.is_some() {
+                self.hover = None;
+                unsafe {
+                    InvalidateRect(self.hwnd, null(), 0);
+                }
+            }
+        }
+
+        fn on_wheel(&mut self, wparam: WPARAM) {
+            let delta = (((wparam >> 16) & 0xffff) as i16) as i32;
+            let step = self.px(64.0);
+            let sc = (self.scroll - (delta / 120) * step).clamp(0, self.max_scroll.max(0));
+            if sc != self.scroll {
+                self.scroll = sc;
+                self.hover = None;
+                unsafe {
+                    InvalidateRect(self.hwnd, null(), 0);
+                }
+            }
+        }
+
+        fn on_click(&mut self, x: i32, y: i32) {
+            let Some(key) = self.hit_test(x, y) else { return };
+            let label = match &key {
+                HitKey::Approve(id) => format!("approve {}", &id[..id.len().min(14)]),
+                HitKey::Reject(id) => format!("reject {}", &id[..id.len().min(14)]),
+                HitKey::Close => "hide-to-tray".into(),
+                HitKey::Export => "export".into(),
+                HitKey::OpenFolder => "open-folder".into(),
+            };
+            log_line(&format!("click {label}"));
+            match key {
+                HitKey::Close => unsafe {
+                    ShowWindow(self.hwnd, SW_HIDE);
+                },
+                HitKey::OpenFolder => self.open_folder(),
+                HitKey::Export => self.export_plaintext(),
+                HitKey::Approve(id) => self.decide(&id, true),
+                HitKey::Reject(id) => self.decide(&id, false),
+            }
+            unsafe {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+        }
+
+        fn open_folder(&mut self) {
+            let verb = wide("open");
+            let target = wide(&self.dir.to_string_lossy());
+            let r = unsafe {
+                ShellExecuteW(self.hwnd, verb.as_ptr(), target.as_ptr(), null(), null(), SW_SHOWNORMAL)
+            };
+            if (r as isize) <= 32 {
+                self.set_notice("没能打开数据目录，请检查路径是否存在", true);
+            } else {
+                self.set_notice("已在资源管理器中打开数据目录", false);
+            }
+        }
+
+        fn export_plaintext(&mut self) {
+            let prompt = wide(
+                "导出的是明文 Markdown。\n\n请只放到你信任的、受加密或访问控制的目录。旧导出不会跟随「遗忘」自动删除，也不会随退出而清除。\n\n继续导出到用户「文档」下的 PersonalAI-export 目录吗？",
+            );
+            let title = wide("PersonalAI · 导出明文副本");
+            let answer = unsafe {
+                MessageBoxW(
+                    self.hwnd,
+                    prompt.as_ptr(),
+                    title.as_ptr(),
+                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+                )
+            };
+            if answer != IDYES {
+                return;
+            }
+            let root = match std::env::var("PAI_TRAY_EXPORT_ROOT") {
+                Ok(p) => PathBuf::from(p),
+                Err(_) => {
+                    let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
+                    PathBuf::from(home).join("Documents").join("PersonalAI-export")
+                }
+            };
+            let stamp = now_secs();
+            let mut out = root.join(format!("export-{stamp}"));
+            let mut n = 1;
+            while out.exists() {
+                out = root.join(format!("export-{stamp}-{n}"));
+                n += 1;
+            }
+            match self.vault.export(&out) {
+                Ok(count) => {
+                    let short = out.to_string_lossy();
+                    let shown: String = short.chars().rev().take(26).collect::<Vec<_>>().into_iter().rev().collect();
+                    self.set_notice(format!("已导出 {count} 条明文（{shown}）"), false);
+                    log_line(&format!("exported {count} plaintext records"));
+                }
+                Err(e) => {
+                    self.set_notice(format!("导出没有完成：{e}"), true);
+                }
+            }
+        }
+
+        fn decide(&mut self, id: &str, approve: bool) {
+            let (kind, title) = match self.cards.iter().find(|c| c.id == id) {
+                Some(card) => (card.p.kind.clone(), card.p.title.clone()),
+                None => return,
+            };
+            match self.vault.decide(id, approve) {
+                Ok(_) => {
+                    let short: String = {
+                        let t = title.trim();
+                        if t.is_empty() { "（无标题）".to_string() } else if t.chars().count() > 16 { t.chars().take(16).collect::<String>() + "…" } else { t.to_string() }
+                    };
+                    let msg = if !approve {
+                        "已拒绝：这条提案没有写入记忆库，原文仍加密留在待审归档里".to_string()
+                    } else {
+                        match kind.as_str() {
+                            "new" => format!("已记住：《{short}》，现在它是已确认记忆了"),
+                            "update" => format!("已更新：《{short}》，旧版本仍留在版本历史里"),
+                            "forget" => format!("已遗忘：《{short}》，库里的记录与历史版本已清除"),
+                            _ => "已完成".into(),
+                        }
+                    };
+                    self.set_notice(msg, false);
+                    log_line(&format!("decided {} {}", if approve { "approve" } else { "reject" }, &id[..id.len().min(14)]));
+                }
+                Err(e) => {
+                    self.set_notice(format!("操作没有完成：{e}"), true);
+                    log_line(&format!("decide failed: {e}"));
+                }
+            }
+            if let Err(e) = self.refresh_data() {
+                log_line(&format!("refresh after decide failed: {e}"));
+            }
+        }
+    }
+
+    impl Drop for AppState {
+        fn drop(&mut self) {
+            self.remove_tray();
+            unsafe {
+                if !self.icon_big.is_null() {
+                    DestroyIcon(self.icon_big);
+                }
+                if !self.icon_normal.is_null() {
+                    DestroyIcon(self.icon_normal);
+                }
+                if !self.icon_badge.is_null() {
+                    DestroyIcon(self.icon_badge);
+                }
+            }
+        }
+    }
+
+    // ───────────────────────── GDI helpers ─────────────────────────
+
+    struct FontSet {
+        brand: HFONT,
+        sub: HFONT,
+        status: HFONT,
+        h2: HFONT,
+        numeric: HFONT,
+        meta: HFONT,
+        meta_bold: HFONT,
+        card_title: HFONT,
+        body: HFONT,
+        body_small: HFONT,
+        button: HFONT,
+        footer: HFONT,
+        empty_title: HFONT,
+    }
+
+    impl FontSet {
+        unsafe fn new(scale: f32) -> Self {
+            let px = |v: f32| -> i32 { (v * scale).round() as i32 };
+            let face = wide("Microsoft YaHei UI");
+            let mk = |size: f32, weight: u32| -> HFONT {
+                CreateFontW(
+                    -px(size),
+                    0,
+                    0,
+                    0,
+                    weight as i32,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET as u32,
+                    0,
+                    0,
+                    CLEARTYPE_QUALITY as u32,
+                    0,
+                    face.as_ptr(),
+                )
+            };
+            Self {
+                brand: mk(28.0, FW_BOLD),
+                sub: mk(11.5, FW_NORMAL),
+                status: mk(11.0, FW_NORMAL),
+                h2: mk(18.5, FW_SEMIBOLD),
+                numeric: mk(11.5, FW_BOLD),
+                meta: mk(10.8, FW_NORMAL),
+                meta_bold: mk(10.8, FW_SEMIBOLD),
+                card_title: mk(16.5, FW_SEMIBOLD),
+                body: mk(13.0, FW_NORMAL),
+                body_small: mk(11.6, FW_NORMAL),
+                button: mk(12.5, FW_SEMIBOLD),
+                footer: mk(10.8, FW_NORMAL),
+                empty_title: mk(20.0, FW_SEMIBOLD),
+            }
+        }
+    }
+    impl Drop for FontSet {
+        fn drop(&mut self) {
+            for f in [
+                self.brand, self.sub, self.status, self.h2, self.numeric, self.meta, self.meta_bold,
+                self.card_title, self.body, self.body_small, self.button, self.footer, self.empty_title,
+            ] {
+                unsafe {
+                    DeleteObject(f as HGDIOBJ);
+                }
+            }
+        }
+    }
+
+    unsafe fn boxed(hdc: HDC, l: i32, t: i32, r: i32, b: i32, rad: i32, fill: u32, border: Option<(u32, i32)>) {
+        let br = CreateSolidBrush(c(fill));
+        let (pen, pw) = match border {
+            Some((col, w)) => (CreatePen(PS_SOLID, w.max(1), c(col)), w.max(1)),
+            None => (CreatePen(PS_SOLID, 1, c(fill)), 1),
+        };
+        let ob = SelectObject(hdc, br as HGDIOBJ);
+        let op = SelectObject(hdc, pen as HGDIOBJ);
+        RoundRect(hdc, l, t, r, b, rad * 2, rad * 2);
+        SelectObject(hdc, op);
+        SelectObject(hdc, ob);
+        DeleteObject(pen as HGDIOBJ);
+        DeleteObject(br as HGDIOBJ);
+        let _ = pw;
+    }
+
+    unsafe fn circle(hdc: HDC, cx: i32, cy: i32, r: i32, fill: u32) {
+        let br = CreateSolidBrush(c(fill));
+        let pen = CreatePen(PS_SOLID, 1, c(fill));
+        let ob = SelectObject(hdc, br as HGDIOBJ);
+        let op = SelectObject(hdc, pen as HGDIOBJ);
+        Ellipse(hdc, cx - r, cy - r, cx + r, cy + r);
+        SelectObject(hdc, op);
+        SelectObject(hdc, ob);
+        DeleteObject(pen as HGDIOBJ);
+        DeleteObject(br as HGDIOBJ);
+    }
+
+    unsafe fn rect_fill(hdc: HDC, r: RECT, color: u32) {
+        let br = CreateSolidBrush(c(color));
+        windows_sys::Win32::Graphics::Gdi::FillRect(hdc, &r, br);
+        DeleteObject(br as HGDIOBJ);
+    }
+
+    #[derive(Clone, Copy)]
+    enum Align {
+        Left,
+        Center,
+        Right,
+    }
+
+    unsafe fn text(hdc: HDC, s: &str, mut rc: RECT, font: HFONT, color: u32, flags: u32) {
+        if s.is_empty() {
+            return;
+        }
+        let old = SelectObject(hdc, font as HGDIOBJ);
+        let oldc = SetTextColor(hdc, c(color));
+        SetBkMode(hdc, TRANSPARENT as i32);
+        let u: Vec<u16> = s.encode_utf16().collect();
+        DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut rc, flags | DT_NOPREFIX);
+        SetTextColor(hdc, oldc);
+        SelectObject(hdc, old);
+    }
+
+    unsafe fn text_aligned(hdc: HDC, s: &str, rc: RECT, font: HFONT, color: u32, align: Align) {
+        let f = DT_SINGLELINE | DT_VCENTER | match align {
+            Align::Left => DT_LEFT,
+            Align::Right => DT_RIGHT,
+            Align::Center => DT_CENTER,
+        };
+        text(hdc, s, rc, font, color, f);
+    }
+
+    unsafe fn text_size(hdc: HDC, s: &str, font: HFONT, max_w: i32, flags: u32) -> (i32, i32) {
+        let mut rc = RECT { left: 0, top: 0, right: max_w, bottom: 0 };
+        let old = SelectObject(hdc, font as HGDIOBJ);
+        let u: Vec<u16> = s.encode_utf16().collect();
+        DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut rc, flags | DT_CALCRECT | DT_NOPREFIX);
+        SelectObject(hdc, old);
+        (rc.right - rc.left, rc.bottom - rc.top)
+    }
+
+    unsafe fn wrap_height(hdc: HDC, s: &str, font: HFONT, width: i32) -> i32 {
+        let old = SelectObject(hdc, font as HGDIOBJ);
+        let mut rc = RECT { left: 0, top: 0, right: width, bottom: 0 };
+        let u: Vec<u16> = s.encode_utf16().collect();
+        DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut rc, DT_WORDBREAK | DT_EDITCONTROL | DT_CALCRECT | DT_NOPREFIX);
+        SelectObject(hdc, old);
+        rc.bottom.max(1)
+    }
+
+    /// Fit wrapped text into max_lines (using actual wrapped height). Adds an ellipsis when clipped.
+    unsafe fn fit_text(hdc: HDC, raw: &str, font: HFONT, width: i32, max_lines: i32, line_h: i32) -> (String, i32) {
+        let s = raw.trim();
+        if s.is_empty() {
+            return (String::new(), 0);
+        }
+        let full_h = wrap_height(hdc, s, font, width);
+        let max_h = line_h * max_lines.max(1);
+        if full_h <= max_h {
+            return (s.to_string(), full_h);
+        }
+        let chars: Vec<char> = s.chars().collect();
+        let mut lo = 0usize;
+        let mut hi = chars.len();
+        let mut best_h = line_h;
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            let mut cand: String = chars[..mid].iter().collect();
+            cand.push('…');
+            let h = wrap_height(hdc, &cand, font, width);
+            if h <= max_h {
+                lo = mid;
+                best_h = h;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        let clipped: String = if lo == 0 { "…".into() } else { chars[..lo].iter().collect::<String>() + "…" };
+        let _ = best_h;
+        let h = wrap_height(hdc, &clipped, font, width);
+        (clipped, h)
+    }
+
+    unsafe fn paint_window(hwnd: HWND, state: &mut AppState) {
+        let mut ps: PAINTSTRUCT = zeroed();
+        let hdc = BeginPaint(hwnd, &mut ps);
+        let mut crc: RECT = zeroed();
+        GetClientRect(hwnd, &mut crc);
+        let w = crc.right - crc.left;
+        let h = crc.bottom - crc.top;
+        if w <= 0 || h <= 0 {
+            EndPaint(hwnd, &ps);
+            return;
+        }
+        let mem = CreateCompatibleDC(hdc);
+        let bmp = CreateCompatibleBitmap(hdc, w, h);
+        let old_bmp = SelectObject(mem, bmp as HGDIOBJ);
+
+        state.buttons.clear();
+        let fonts = FontSet::new(state.scale);
+        paint_scene(mem, state, &fonts, w, h);
+
+        BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, old_bmp);
+        DeleteObject(bmp as HGDIOBJ);
+        DeleteDC(mem);
+        EndPaint(hwnd, &ps);
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum BlockKind {
+        Reason,
+        OldTitle,
+        OldQuote,
+        Warning,
+        NewLabel,
+        NewBody,
+        ForgetBox,
+    }
+    struct Block {
+        kind: BlockKind,
+        text: String,
+        height: i32,
+    }
+    struct CardLayout {
+        blocks: Vec<Block>,
+        total_h: i32,
+    }
+
+    const C_BG: u32 = 0xF1F5FA;
+    const C_NAVY: u32 = 0x0B2147;
+    const C_BLUE: u32 = 0x2563EB;
+    const C_BLUE_HOVER: u32 = 0x1D4ED8;
+    const C_INK: u32 = 0x132940;
+    const C_BORDER: u32 = 0xDEE7F1;
+
+    fn kind_meta(kind: &str) -> (&'static str, u32, u32, u32) {
+        // label, badge bg, badge ink, accent/danger
+        match kind {
+            "update" => ("更新", 0xDCEBFF, 0x1D4ED8, 0x3B82F6),
+            "forget" => ("遗忘", 0xFFE1E7, 0xB4233C, 0xE11D48),
+            _ => ("新记忆", 0xD8F4EF, 0x0D7F76, 0x14B8A6),
+        }
+    }
+
+    fn sens_label(s: &str) -> (&'static str, u32, u32) {
+        match s {
+            "work" => ("工作", 0xEAF2FF, 0x315A9C),
+            "personal" => ("私人", 0xF3EAFE, 0x6B45B8),
+            "private" => ("私密", 0xFEEFE2, 0x9A541B),
+            "restricted" => ("受限", 0xF3F4F6, 0x4B5563),
+            _ => ("未标记", 0xF1F5F9, 0x4B627A),
+        }
+    }
+
+    unsafe fn prepare_card(hdc: HDC, card: &CardView, card_w: i32, f: &FontSet, s: f32) -> CardLayout {
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let pad_x = m(20.0);
+        let pad_r = m(18.0);
+        let text_w = (card_w - pad_x - pad_r).max(m(120.0));
+        let mut blocks = Vec::new();
+        let p = &card.p;
+
+        if !p.reason.trim().is_empty() {
+            let raw = format!("理由 · {}", p.reason.trim());
+            let (t, h) = fit_text(hdc, &raw, f.meta, text_w, 2, m(17.0));
+            if !t.is_empty() {
+                blocks.push(Block { kind: BlockKind::Reason, text: t, height: h });
+            }
+        }
+
+        match p.kind.as_str() {
+            "new" => {
+                let raw = if p.body.trim().is_empty() { "（没有正文）".into() } else { p.body.clone() };
+                let (t, h) = fit_text(hdc, &raw, f.body, text_w, 4, m(21.0));
+                blocks.push(Block { kind: BlockKind::NewBody, text: t, height: h });
+            }
+            "update" => {
+                if let Some(old) = &card.old {
+                    if !old.title.trim().is_empty() && old.title.trim() != p.title.trim() {
+                        blocks.push(Block {
+                            kind: BlockKind::OldTitle,
+                            text: format!("原标题 · {}", old.title.trim()),
+                            height: m(22.0),
+                        });
+                    }
+                    if !old.body.trim().is_empty() {
+                        let (t, h) = fit_text(hdc, &old.body, f.body_small, text_w - m(20.0), 2, m(18.0));
+                        if !t.is_empty() {
+                            blocks.push(Block { kind: BlockKind::OldQuote, text: t, height: h + m(14.0) });
+                        }
+                    }
+                    blocks.push(Block { kind: BlockKind::NewLabel, text: "提议更新为".into(), height: m(24.0) });
+                    let raw = if p.body.trim().is_empty() { "（没有正文）".into() } else { p.body.clone() };
+                    let (t, h) = fit_text(hdc, &raw, f.body, text_w, 3, m(21.0));
+                    blocks.push(Block { kind: BlockKind::NewBody, text: t, height: h });
+                } else {
+                    let raw = "原记录已不存在，或已被其他操作改过；批准时可能提示版本冲突。";
+                    let (t, h) = fit_text(hdc, raw, f.body_small, text_w, 2, m(18.0));
+                    blocks.push(Block { kind: BlockKind::Warning, text: t, height: h });
+                    let raw = if p.body.trim().is_empty() { "（没有正文）".into() } else { p.body.clone() };
+                    let (t, h) = fit_text(hdc, &raw, f.body, text_w, 2, m(21.0));
+                    blocks.push(Block { kind: BlockKind::NewBody, text: t, height: h });
+                }
+            }
+            "forget" => {
+                let name = card
+                    .old
+                    .as_ref()
+                    .map(|o| o.title.trim().to_string())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| if p.title.trim().is_empty() { "（这条记录）".into() } else { p.title.trim().to_string() });
+                let raw = format!("将永久删除「{name}」\n连同它的全部历史版本，无法从库中恢复。");
+                let (t, h) = fit_text(hdc, &raw, f.body_small, text_w - m(24.0), 3, m(18.0));
+                blocks.push(Block { kind: BlockKind::ForgetBox, text: t, height: h + m(22.0) });
+            }
+            other => {
+                let raw = format!("未知提案类型：{other}");
+                let (t, h) = fit_text(hdc, &raw, f.body_small, text_w, 2, m(18.0));
+                blocks.push(Block { kind: BlockKind::Warning, text: t, height: h });
+            }
+        }
+
+        let mut cursor = m(16.0) + m(22.0) + m(10.0) + m(26.0) + m(4.0);
+        for (i, b) in blocks.iter().enumerate() {
+            cursor += b.height;
+            if i + 1 < blocks.len() {
+                cursor += m(5.0);
+            }
+        }
+        cursor += m(12.0) + m(36.0) + m(15.0);
+        CardLayout { blocks, total_h: cursor }
+    }
+
+    unsafe fn draw_card(
+        hdc: HDC,
+        state: &mut AppState,
+        f: &FontSet,
+        card_idx: usize,
+        layout: &CardLayout,
+        left: i32,
+        top: i32,
+        card_w: i32,
+        view_top: i32,
+        view_bottom: i32,
+    ) {
+        let s = state.scale;
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let card = &state.cards[card_idx];
+        let p = &card.p;
+        let (kind_label, kind_bg, kind_ink, accent) = kind_meta(&p.kind);
+        let right = left + card_w;
+        let bottom = top + layout.total_h;
+        let pad_x = m(20.0);
+        let pad_r = m(18.0);
+
+        // soft shadow and card surface
+        boxed(hdc, left, top + m(3.0), right, bottom + m(3.0), m(17.0), 0xDDE7F2, None);
+        boxed(hdc, left, top, right, bottom, m(17.0), 0xFFFFFF, Some((C_BORDER, 1)));
+        // colored accent sliver on the left edge
+        boxed(hdc, left + m(7.0), top + m(17.0), left + m(11.0), bottom - m(17.0), m(2.0), accent, None);
+
+        // ── top badge row ──
+        let mut x = left + pad_x;
+        let cy = top + m(16.0) + m(11.0);
+        let (kw, _) = text_size(hdc, kind_label, f.meta_bold, m(100.0), DT_SINGLELINE);
+        let kw_box = kw + m(18.0);
+        boxed(hdc, x, cy - m(11.0), x + kw_box, cy + m(11.0), m(11.0), kind_bg, None);
+        let rr = RECT { left: x + m(9.0), top: cy - m(11.0), right: x + kw_box, bottom: cy + m(11.0) };
+        text_aligned(hdc, kind_label, rr, f.meta_bold, kind_ink, Align::Left);
+        x += kw_box + m(7.0);
+        let (slabel, sbg, sink) = sens_label(p.sensitivity.as_deref().unwrap_or("personal"));
+        let (sw, _) = text_size(hdc, slabel, f.meta, m(80.0), DT_SINGLELINE);
+        let sw_box = sw + m(16.0);
+        boxed(hdc, x, cy - m(11.0), x + sw_box, cy + m(11.0), m(11.0), sbg, None);
+        let sr = RECT { left: x + m(8.0), top: cy - m(11.0), right: x + sw_box, bottom: cy + m(11.0) };
+        text_aligned(hdc, slabel, sr, f.meta, sink, Align::Left);
+        x += sw_box + m(9.0);
+        // project name (quiet) when there is room
+        let agent = format!("来自 {}", if p.agent_id.is_empty() { "AI" } else { &p.agent_id });
+        let (aw, _) = text_size(hdc, &agent, f.meta, m(150.0), DT_SINGLELINE);
+        let agent_x = right - pad_r - aw - m(2.0);
+        if agent_x > x + m(10.0) {
+            if !p.project.trim().is_empty() && agent_x - x > m(52.0) {
+                let pr = RECT { left: x, top: cy - m(11.0), right: agent_x - m(8.0), bottom: cy + m(11.0) };
+                text(hdc, &p.project, pr, f.meta, 0x70869D, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+            }
+            let ar = RECT { left: agent_x, top: cy - m(11.0), right: right - pad_r, bottom: cy + m(11.0) };
+            text_aligned(hdc, &agent, ar, f.meta, 0x7B8FA5, Align::Left);
+        }
+
+        // ── title ──
+        let title_top = top + m(16.0) + m(22.0) + m(10.0);
+        let title_text = if p.title.trim().is_empty() {
+            match p.kind.as_str() {
+                "forget" => card.old.as_ref().map(|o| format!("遗忘 · {}", o.title)).unwrap_or_else(|| "遗忘一条记录".into()),
+                "update" => card.old.as_ref().map(|o| format!("更新 · {}", o.title)).unwrap_or_else(|| "更新一条记录".into()),
+                _ => "（无标题）".to_string(),
+            }
+        } else {
+            p.title.trim().to_string()
+        };
+        let tr = RECT { left: left + pad_x, top: title_top, right: right - pad_r, bottom: title_top + m(26.0) };
+        text(hdc, &title_text, tr, f.card_title, C_INK, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+
+        // ── blocks ──
+        let mut y = title_top + m(26.0) + m(4.0);
+        for b in &layout.blocks {
+            match b.kind {
+                BlockKind::Reason => {
+                    let rr = RECT { left: left + pad_x, top: y, right: right - pad_r, bottom: y + b.height };
+                    text(hdc, &b.text, rr, f.meta, 0x5C7892, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+                }
+                BlockKind::OldTitle => {
+                    let rr = RECT { left: left + pad_x, top: y, right: right - pad_r, bottom: y + b.height };
+                    text_aligned(hdc, &b.text, rr, f.meta, 0x7C8FA3, Align::Left);
+                }
+                BlockKind::OldQuote => {
+                    boxed(hdc, left + pad_x, y, right - pad_r, y + b.height, m(9.0), 0xF5F8FB, Some((0xE8EEF5, 1)));
+                    let rr = RECT { left: left + pad_x + m(10.0), top: y + m(7.0), right: right - pad_r - m(10.0), bottom: y + b.height - m(7.0) };
+                    text(hdc, &b.text, rr, f.body_small, 0x6F8397, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+                }
+                BlockKind::Warning => {
+                    let rr = RECT { left: left + pad_x, top: y, right: right - pad_r, bottom: y + b.height };
+                    text(hdc, &b.text, rr, f.body_small, 0xB45309, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+                }
+                BlockKind::NewLabel => {
+                    let rr = RECT { left: left + pad_x + m(2.0), top: y, right: right - pad_r, bottom: y + b.height - m(4.0) };
+                    text_aligned(hdc, &b.text, rr, f.meta_bold, if p.kind == "update" { 0x1D4ED8 } else { 0x0D7F76 }, Align::Left);
+                }
+                BlockKind::NewBody => {
+                    let rr = RECT { left: left + pad_x, top: y, right: right - pad_r, bottom: y + b.height };
+                    text(hdc, &b.text, rr, f.body, 0x283E55, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+                }
+                BlockKind::ForgetBox => {
+                    boxed(hdc, left + pad_x, y, right - pad_r, y + b.height, m(11.0), 0xFFF1F3, Some((0xFFD1DA, 1)));
+                    let rr = RECT { left: left + pad_x + m(12.0), top: y + m(11.0), right: right - pad_r - m(12.0), bottom: y + b.height - m(11.0) };
+                    text(hdc, &b.text, rr, f.body_small, 0x9F1239, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+                }
+            }
+            y += b.height + m(5.0);
+        }
+
+        // ── buttons ──
+        let btn_h = m(36.0);
+        let btn_y = bottom - m(15.0) - btn_h;
+        let approve_w = m(112.0);
+        let reject_w = m(74.0);
+        let approve = RECT { left: right - pad_r - approve_w, top: btn_y, right: right - pad_r, bottom: btn_y + btn_h };
+        let reject = RECT { left: approve.left - m(10.0) - reject_w, top: btn_y, right: approve.left - m(10.0), bottom: btn_y + btn_h };
+        let (approve_label, approve_fill) = match p.kind.as_str() {
+            "forget" => ("同意遗忘", 0xE11D48),
+            "update" => ("同意更新", C_BLUE),
+            _ => ("同意记住", C_BLUE),
+        };
+        let hover_a = state.hover == Some(HoverKey::Approve(card_idx));
+        let fill_a = if hover_a {
+            match p.kind.as_str() { "forget" => 0xBE123C, _ => C_BLUE_HOVER }
+        } else {
+            approve_fill
+        };
+        boxed(hdc, approve.left, approve.top, approve.right, approve.bottom, m(9.0), fill_a, None);
+        text_aligned(hdc, approve_label, approve, f.button, 0xFFFFFF, Align::Center);
+
+        let hover_r = state.hover == Some(HoverKey::Reject(card_idx));
+        boxed(hdc, reject.left, reject.top, reject.right, reject.bottom, m(9.0), if hover_r { 0xFEF2F2 } else { 0xFFFFFF }, Some((if hover_r { 0xFCA5A5 } else { 0xD5DFEA }, 1)));
+        text_aligned(hdc, "拒绝", reject, f.button, if hover_r { 0xB91C1C } else { 0x425A72 }, Align::Center);
+
+        // Only fully visible buttons are clickable. Partial cards scroll naturally.
+        if approve.top >= view_top && approve.bottom <= view_bottom {
+            state.buttons.push(Button { rect: approve, key: HitKey::Approve(card.id.clone()) });
+        }
+        if reject.top >= view_top && reject.bottom <= view_bottom {
+            state.buttons.push(Button { rect: reject, key: HitKey::Reject(card.id.clone()) });
+        }
+    }
+
+    unsafe fn paint_scene(hdc: HDC, state: &mut AppState, f: &FontSet, w: i32, h: i32) {
+        let s = state.scale;
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let bg = RECT { left: 0, top: 0, right: w, bottom: h };
+        rect_fill(hdc, bg, C_BG);
+
+        let header_h = m(148.0);
+        let footer_h = m(50.0);
+        let footer_top = h - footer_h;
+
+        // ── header ──
+        let hr = RECT { left: 0, top: 0, right: w, bottom: header_h };
+        rect_fill(hdc, hr, C_NAVY);
+        // translucent-feeling ocean ripples on the right
+        circle(hdc, w - m(44.0), m(22.0), m(158.0), 0x0F2C58);
+        circle(hdc, w - m(44.0), m(22.0), m(123.0), 0x11376B);
+        circle(hdc, w - m(48.0), m(24.0), m(90.0), 0x14447E);
+
+        let icon_px = state.icon_big_px;
+        let icon_x = m(30.0);
+        let icon_y = m(28.0);
+        if !state.icon_big.is_null() {
+            DrawIconEx(hdc, icon_x, icon_y, state.icon_big, icon_px, icon_px, 0, null_mut(), DI_NORMAL);
+        } else {
+            circle(hdc, icon_x + icon_px / 2, icon_y + icon_px / 2, icon_px / 2, 0x1D6FCC);
+        }
+        let tx = icon_x + m(79.0);
+        let title_rc = RECT { left: tx, top: m(19.0), right: w - m(88.0), bottom: m(58.0) };
+        text_aligned(hdc, "PersonalAI", title_rc, f.brand, 0xFFFFFF, Align::Left);
+        let sub_rc = RECT { left: tx, top: m(61.0), right: w - m(72.0), bottom: m(82.0) };
+        text_aligned(hdc, "Personal AI Memory · 本地加密记忆", sub_rc, f.sub, 0xAFC9E8, Align::Left);
+        // status line with green pulse dot
+        let dot_x = tx + m(4.0);
+        let dot_y = m(97.0);
+        circle(hdc, dot_x, dot_y, m(4.0), 0x67E8B5);
+        let stat = if state.records == 0 {
+            "已解锁 · 记忆库还是空的".to_string()
+        } else {
+            format!("已解锁 · {} 条已确认记忆", state.records)
+        };
+        let stat_rc = RECT { left: tx + m(13.0), top: m(86.0), right: w - m(72.0), bottom: m(108.0) };
+        text_aligned(hdc, &stat, stat_rc, f.status, 0xB9D9F5, Align::Left);
+
+        // close button
+        let close = RECT { left: w - m(56.0), top: m(24.0), right: w - m(24.0), bottom: m(56.0) };
+        state.close_rect = close;
+        let hover_c = state.hover == Some(HoverKey::Close);
+        boxed(hdc, close.left, close.top, close.right, close.bottom, m(16.0), if hover_c { 0xE14B60 } else { 0x184273 }, None);
+        {
+            let cx = (close.left + close.right) / 2;
+            let cy = (close.top + close.bottom) / 2;
+            let d = m(6.0);
+            let pen = CreatePen(PS_SOLID, m(1.8).max(1), c(0xE9F3FF));
+            let oldp = SelectObject(hdc, pen as HGDIOBJ);
+            MoveToEx(hdc, cx - d, cy - d, null_mut());
+            LineTo(hdc, cx + d, cy + d);
+            MoveToEx(hdc, cx + d, cy - d, null_mut());
+            LineTo(hdc, cx - d, cy + d);
+            SelectObject(hdc, oldp);
+            DeleteObject(pen as HGDIOBJ);
+        }
+        state.buttons.push(Button { rect: close, key: HitKey::Close });
+
+        // ── body heading ──
+        let heading_y = header_h + m(16.0);
+        let head_text = "待你确认";
+        let (hw, _) = text_size(hdc, head_text, f.h2, m(200.0), DT_SINGLELINE);
+        let head_rc = RECT { left: m(28.0), top: heading_y, right: m(28.0) + hw + m(4.0), bottom: heading_y + m(30.0) };
+        text_aligned(hdc, head_text, head_rc, f.h2, 0x10243F, Align::Left);
+        let pending_n = state.cards.len();
+        if pending_n > 0 {
+            let chip_w = m(31.0);
+            let chip = RECT { left: m(28.0) + hw + m(12.0), top: heading_y + m(4.0), right: m(28.0) + hw + m(12.0) + chip_w, bottom: heading_y + m(28.0) };
+            boxed(hdc, chip.left, chip.top, chip.right, chip.bottom, m(12.0), 0x2563EB, None);
+            text_aligned(hdc, &pending_n.to_string(), chip, f.numeric, 0xFFFFFF, Align::Center);
+        }
+        let rec_rc = RECT { left: w - m(250.0), top: heading_y + m(3.0), right: w - m(28.0), bottom: heading_y + m(29.0) };
+        text_aligned(hdc, &format!("已确认 {} 条 · 本地加密", state.records), rec_rc, f.meta, 0x5B728A, Align::Right);
+
+        // ── list viewport ──
+        let view_top = header_h + m(58.0);
+        let view_bottom = footer_top - m(8.0);
+        let view_h = (view_bottom - view_top).max(0);
+        state.viewport_top = view_top;
+        state.viewport_bottom = view_bottom;
+        let margin = m(28.0);
+        let card_w = w - margin * 2;
+        let gap = m(12.0);
+
+        if state.cards.is_empty() {
+            state.max_scroll = 0;
+            state.scroll = 0;
+            let cxm = w / 2;
+            let cy = view_top + (view_h as f32 * 0.33) as i32;
+            if !state.icon_big.is_null() {
+                let sz = icon_px.max(m(64.0));
+                DrawIconEx(hdc, cxm - sz / 2, cy - m(82.0), state.icon_big, sz, sz, 0, null_mut(), DI_NORMAL);
+            }
+            let et = if state.records == 0 { "记忆库还空着" } else { "都处理完啦" };
+            let etr = RECT { left: margin, top: cy + m(8.0), right: w - margin, bottom: cy + m(44.0) };
+            text_aligned(hdc, et, etr, f.empty_title, 0x132B47, Align::Center);
+            let sub = if state.records == 0 {
+                "让 AI 通过 MCP 提一条记忆，它会先出现在这里。\n只有你点头，才会写进已确认层。"
+            } else {
+                "待审提案都收好了。\nAI 想记住什么时，会先放到这里等你点头。"
+            };
+            let esr = RECT { left: margin + m(20.0), top: cy + m(48.0), right: w - margin - m(20.0), bottom: cy + m(98.0) };
+            let oldf = SelectObject(hdc, f.body as HGDIOBJ);
+            let _ = oldf;
+            text_aligned_multi(hdc, sub, esr, f.body_small, 0x627C95);
+        } else {
+            let mut layouts = Vec::with_capacity(state.cards.len());
+            let mut total_h = 0i32;
+            for card in &state.cards {
+                let l = prepare_card(hdc, card, card_w, f, s);
+                total_h += l.total_h + gap;
+                layouts.push(l);
+            }
+            total_h -= gap;
+            let max_scroll = (total_h - view_h).max(0);
+            state.max_scroll = max_scroll;
+            state.scroll = state.scroll.clamp(0, max_scroll);
+            let scroll = state.scroll;
+
+            let saved = SaveDC(hdc);
+            let clip = RECT { left: 0, top: view_top, right: w, bottom: view_bottom };
+            windows_sys::Win32::Graphics::Gdi::IntersectClipRect(hdc, clip.left, clip.top, clip.right, clip.bottom);
+            let mut y = view_top + m(2.0) - scroll;
+            for (i, l) in layouts.iter().enumerate() {
+                // slightly overscan so shadows fade naturally at viewport edges
+                if y + l.total_h + m(5.0) >= view_top && y <= view_bottom {
+                    draw_card(hdc, state, f, i, l, margin, y, card_w, view_top, view_bottom);
+                }
+                y += l.total_h + gap;
+            }
+            RestoreDC(hdc, saved);
+            state.viewport_bottom = view_bottom;
+
+            if max_scroll > 0 {
+                let track_x = w - m(15.0);
+                let thumb_h = ((view_h as i64 * view_h as i64) / total_h as i64).max(m(38.0) as i64) as i32;
+                let thumb_h = thumb_h.min(view_h);
+                let avail = view_h - thumb_h;
+                let thumb_y = view_top + if max_scroll > 0 { (avail as i64 * scroll as i64 / max_scroll as i64) as i32 } else { 0 };
+                boxed(hdc, track_x, thumb_y, track_x + m(4.0), thumb_y + thumb_h, m(2.0), 0xB8C9DB, None);
+            }
+            if scroll > 0 {
+                // little fade hint that more cards sit above
+                let up = circle_arrow_hint(true);
+                let _ = up;
+            }
+        }
+
+        // ── footer ──
+        let fbg = RECT { left: 0, top: footer_top, right: w, bottom: h };
+        rect_fill(hdc, fbg, 0xFFFFFF);
+        let line = RECT { left: 0, top: footer_top, right: w, bottom: footer_top + 1 };
+        rect_fill(hdc, line, 0xE1E9F1);
+
+        let notice_live = state.notice.as_ref().filter(|n| now_ms() < n.until);
+        let (hint, hint_color, hint_bold) = if let Some(n) = notice_live {
+            (n.text.clone(), if n.error { 0xB91C1C } else { 0x0F766E }, true)
+        } else {
+            ("关窗只是收进托盘 · 退出会清空内存里的明文索引".to_string(), 0x647D95, false)
+        };
+
+        // footer links (right side, right-to-left layout)
+        let link_y = footer_top + m(11.0);
+        let link_h = footer_h - m(14.0);
+        let open_label = "打开数据目录";
+        let (ow, _) = text_size(hdc, open_label, f.meta_bold, m(150.0), DT_SINGLELINE);
+        let open_rect = RECT { left: w - m(20.0) - ow - m(20.0), top: link_y, right: w - m(20.0) + m(4.0), bottom: link_y + link_h };
+        let export_label = "导出明文";
+        let (ew, _) = text_size(hdc, export_label, f.meta_bold, m(120.0), DT_SINGLELINE);
+        let export_rect = RECT { left: open_rect.left - m(8.0) - ew - m(20.0), top: link_y, right: open_rect.left - m(8.0) - m(2.0), bottom: link_y + link_h };
+
+        let open_hover = state.hover == Some(HoverKey::OpenFolder);
+        let export_hover = state.hover == Some(HoverKey::Export);
+        if open_hover {
+            boxed(hdc, open_rect.left - m(8.0), open_rect.top, open_rect.right, open_rect.bottom, m(8.0), 0xE8F1FB, None);
+        }
+        if export_hover {
+            boxed(hdc, export_rect.left - m(8.0), export_rect.top, export_rect.right, export_rect.bottom, m(8.0), 0xE8F1FB, None);
+        }
+        text_aligned(hdc, open_label, open_rect, f.meta_bold, 0x2563EB, Align::Center);
+        text_aligned(hdc, export_label, export_rect, f.meta_bold, 0x2563EB, Align::Center);
+        state.buttons.push(Button { rect: RECT { left: open_rect.left - m(8.0), top: link_y, right: open_rect.right, bottom: link_y + link_h }, key: HitKey::OpenFolder });
+        state.buttons.push(Button { rect: RECT { left: export_rect.left - m(8.0), top: link_y, right: export_rect.right, bottom: link_y + link_h }, key: HitKey::Export });
+
+        let hint_right = export_rect.left - m(22.0);
+        let hint_rc = RECT { left: m(26.0), top: footer_top + m(3.0), right: hint_right.max(m(26.0) + m(40.0)), bottom: h - m(3.0) };
+        // Use semibold for toast by borrowing the button font (slightly smaller than body).
+        let hf = if hint_bold { f.button } else { f.footer };
+        text(hdc, &hint, hint_rc, hf, hint_color, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+    }
+
+    /// Draws a centered two-line block. DrawTextW handles embedded newlines in multiline mode.
+    unsafe fn text_aligned_multi(hdc: HDC, s: &str, mut rc: RECT, font: HFONT, color: u32) {
+        let old = SelectObject(hdc, font as HGDIOBJ);
+        let oldc = SetTextColor(hdc, c(color));
+        SetBkMode(hdc, TRANSPARENT as i32);
+        let u: Vec<u16> = s.encode_utf16().collect();
+        DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut rc, DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+        SetTextColor(hdc, oldc);
+        SelectObject(hdc, old);
+    }
+
+    fn circle_arrow_hint(_up: bool) -> bool {
+        true
+    }
+
+    // ───────────────────────── window plumbing ─────────────────────────
+
+    unsafe fn show_main(hwnd: HWND) {
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+    }
+
+    unsafe fn tray_menu(hwnd: HWND) {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        let show = wide("打开待审事项");
+        let folder = wide("打开数据目录");
+        let exit = wide("退出并上锁（清除内存明文）");
+        AppendMenuW(menu, MF_STRING, 101, show.as_ptr());
+        AppendMenuW(menu, MF_STRING, 102, folder.as_ptr());
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, 103, exit.as_ptr());
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        DestroyMenu(menu);
+        PostMessageW(hwnd, 0, 0, 0);
+        let ptr = APP.load(Ordering::SeqCst);
+        if ptr.is_null() {
+            return;
+        }
+        let state = &mut *ptr;
+        match cmd {
+            101 => {
+                if let Err(e) = state.refresh_data() {
+                    log_line(&format!("refresh from tray failed: {e}"));
+                }
+                show_main(hwnd);
+                InvalidateRect(hwnd, null(), 0);
+            }
+            102 => state.open_folder(),
+            103 => {
+                state.exiting = true;
+                state.remove_tray();
+                DestroyWindow(hwnd);
+            }
+            _ => {}
+        }
+    }
+
+    unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let ptr = APP.load(Ordering::SeqCst);
+        match msg {
+            WM_ERASEBKGND => return 1,
+            WM_PAINT => {
+                if !ptr.is_null() {
+                    let state = &mut *ptr;
+                    paint_window(hwnd, state);
+                    return 0;
+                }
+            }
+            WM_TIMER => {
+                if !ptr.is_null() {
+                    (&mut *ptr).tick();
+                }
+                return 0;
+            }
+            WM_LBUTTONDOWN => {
+                if !ptr.is_null() {
+                    let x = (lparam & 0xffff) as i16 as i32;
+                    let y = ((lparam >> 16) & 0xffff) as i16 as i32;
+                    (&mut *ptr).on_click(x, y);
+                }
+                return 0;
+            }
+            WM_LBUTTONUP => return 0,
+            0x0200 => {
+                // WM_MOUSEMOVE
+                if !ptr.is_null() {
+                    let x = (lparam & 0xffff) as i16 as i32;
+                    let y = ((lparam >> 16) & 0xffff) as i16 as i32;
+                    (&mut *ptr).on_mouse_move(x, y);
+                }
+                return 0;
+            }
+            0x02A3 => {
+                // WM_MOUSELEAVE
+                if !ptr.is_null() {
+                    (&mut *ptr).on_mouse_leave();
+                }
+                return 0;
+            }
+            0x020A => {
+                // WM_MOUSEWHEEL
+                if !ptr.is_null() {
+                    (&mut *ptr).on_wheel(wparam);
+                }
+                return 0;
+            }
+            WM_TRAY => {
+                if !ptr.is_null() {
+                    let ev = (lparam as u32) & 0xffff;
+                    if ev == WM_LBUTTONUP || ev == 0x0203 || ev == 0x0201 {
+                        let state = &mut *ptr;
+                        if let Err(e) = state.refresh_data() {
+                            log_line(&format!("refresh from tray failed: {e}"));
+                        }
+                        show_main(hwnd);
+                        InvalidateRect(hwnd, null(), 0);
+                    } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
+                        tray_menu(hwnd);
+                    }
+                }
+                return 0;
+            }
+            0x0084 => {
+                // WM_NCHITTEST — drag by the header, but leave the close button clickable.
+                if !ptr.is_null() {
+                    let state = &*ptr;
+                    let sx = (lparam & 0xffff) as i16 as i32;
+                    let sy = ((lparam >> 16) & 0xffff) as i16 as i32;
+                    let mut pt = POINT { x: sx, y: sy };
+                    ScreenToClient(hwnd, &mut pt);
+                    let in_close = pt.x >= state.close_rect.left && pt.x < state.close_rect.right && pt.y >= state.close_rect.top && pt.y < state.close_rect.bottom;
+                    if pt.y < (148.0 * state.scale) as i32 && !in_close {
+                        return HTCAPTION as LRESULT;
+                    }
+                    return HTCLIENT as LRESULT;
+                }
+            }
+            WM_CLOSE => {
+                if !ptr.is_null() {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                return 0;
+            }
+            WM_DESTROY => {
+                if !ptr.is_null() {
+                    (&mut *ptr).remove_tray();
+                }
+                PostQuitMessage(0);
+                return 0;
+            }
+            _ => {}
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    // ───────────────────────── startup ─────────────────────────
+
+    fn resolve_vault_dir() -> PathBuf {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--vault" || args[i] == "-v" {
+                if let Some(p) = args.get(i + 1) {
+                    return PathBuf::from(p);
+                }
+            }
+            if !args[i].starts_with('-') {
+                return PathBuf::from(&args[i]);
+            }
+            i += 1;
+        }
+        if let Ok(p) = std::env::var("PAI_VAULT") {
+            if !p.is_empty() {
+                return PathBuf::from(p);
+            }
+        }
+        let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+        PathBuf::from(local).join("PersonalAI").join("vault")
+    }
+
+    fn unlock(dir: &Path) -> Result<MasterKey, String> {
+        if let Ok(h) = std::env::var("PAI_MASTER_KEY") {
+            return MasterKey::from_hex(&h);
+        }
+        if let Ok(r) = std::env::var("PAI_RECOVERY_KEY") {
+            return crypto::decode_recovery_key(&r);
+        }
+        let kf = dir.join("key.dpapi");
+        if kf.exists() {
+            let blob = fs::read(&kf).map_err(|x| format!("读取 key.dpapi 失败：{x}"))?;
+            let raw = dpapi::unprotect(&blob)?;
+            return MasterKey::from_hex(&hex::encode(raw));
+        }
+        Err("这个记忆库没有可用的 key.dpapi，也没有提供 PAI_RECOVERY_KEY。".into())
+    }
+
+    fn asset_path(name: &str) -> Option<PathBuf> {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let p = dir.join(name);
+                if p.exists() {
+                    return Some(p);
+                }
+                // allow running from target/release during development
+                if let Some(up) = dir.parent().and_then(|d| d.parent()).and_then(|d| d.parent()) {
+                    let p = up.join("assets").join(name);
+                    if p.exists() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets").join(name);
+        if p.exists() { Some(p) } else { None }
+    }
+
+    unsafe fn load_icon(name: &str, cx: i32, cy: i32) -> HICON {
+        let hinst = GetModuleHandleW(null());
+        if let Some(p) = asset_path(name) {
+            let wp = wide(&p.to_string_lossy());
+            let h = LoadImageW(hinst, wp.as_ptr(), IMAGE_ICON, cx, cy, LR_LOADFROMFILE);
+            if !h.is_null() {
+                return h as HICON;
+            }
+            log_line(&format!("LoadImageW failed for {name}: {}", GetLastError()));
+        }
+        LoadIconW(null_mut(), IDI_APPLICATION)
+    }
+
+    fn message_box_error(text: &str, title: &str, hwnd: HWND) {
+        let t = wide(text);
+        let c = wide(title);
+        unsafe {
+            MessageBoxW(hwnd, t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
+        }
+    }
+
+    pub fn run() {
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        let dir = resolve_vault_dir();
+        if !dir.join("vault.db").exists() {
+            message_box_error(
+                &format!("找不到记忆库：{}\n\n请这样启动：\npersonalai-tray.exe --vault <记忆库目录>\n例如：personalai-tray.exe --vault \"C:\\Users\\<you>\\AppData\\Local\\PersonalAI\\vault\"", dir.display()),
+                "PersonalAI · 还没有记忆库",
+                null_mut(),
+            );
+            return;
+        }
+        let key = match unlock(&dir) {
+            Ok(k) => k,
+            Err(e) => {
+                message_box_error(&format!("没法解锁这个记忆库：\n{e}\n\n库仍保持上锁，没有加载任何明文。"), "PersonalAI · 解锁失败", null_mut());
+                return;
+            }
+        };
+        let vault = match Vault::open(&dir, &key) {
+            Ok(v) => v,
+            Err(e) => {
+                message_box_error(&format!("打开记忆库失败：\n{e}\n\n没有改动库里的任何数据。"), "PersonalAI · 打开失败", null_mut());
+                return;
+            }
+        };
+
+        unsafe {
+            // one tray instance per desktop session
+            let mname = wide(MUTEX_NAME);
+            let _mutex = CreateMutexW(null_mut(), 0, mname.as_ptr());
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                // The tray is a single-instance app. Launching the exe again is the
+                // documented "叫它出来" gesture: wake the existing window and leave.
+                let cls = wide("PersonalAITrayWindowM1b");
+                let ttl = wide(APP_TITLE);
+                let existing = FindWindowW(cls.as_ptr(), ttl.as_ptr());
+                if !existing.is_null() {
+                    PostMessageW(existing, WM_TRAY, 0, WM_LBUTTONUP as LPARAM);
+                }
+                return;
+            }
+
+            let hinst = GetModuleHandleW(null());
+            let cursor = LoadCursorW(null_mut(), IDC_ARROW);
+            let sys_dpi = GetDpiForSystem() as f32 / 96.0;
+            let small_px = GetSystemMetrics(SM_CXSMICON).max(16);
+            let small_py = GetSystemMetrics(SM_CYSMICON).max(16);
+            let big_px = (66.0 * sys_dpi).round() as i32;
+            let icon_big = load_icon("personalai.ico", big_px.max(64), big_px.max(64));
+            let icon_normal = load_icon("personalai.ico", small_px, small_py);
+            let icon_badge = load_icon("personalai-badge.ico", small_px, small_py);
+
+            let class_name = wide("PersonalAITrayWindowM1b");
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                style: CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW,
+                lpfnWndProc: Some(wndproc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: hinst,
+                hIcon: icon_normal as _,
+                hCursor: cursor,
+                hbrBackground: null_mut(),
+                lpszMenuName: null(),
+                lpszClassName: class_name.as_ptr(),
+                hIconSm: icon_normal as _,
+            };
+            if RegisterClassExW(&wc) == 0 {
+                let err = GetLastError();
+                message_box_error(&format!("注册窗口类失败（Win32 错误 {err}）。"), "PersonalAI · 启动失败", null_mut());
+                return;
+            }
+
+            let mut work: RECT = zeroed();
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut c_void, 0);
+            let work_w = (work.right - work.left).max(640);
+            let work_h = (work.bottom - work.top).max(480);
+            let mut ww = (760.0 * sys_dpi).round() as i32;
+            let mut wh = (660.0 * sys_dpi).round() as i32;
+            let max_w = work_w - (44.0 * sys_dpi).round() as i32;
+            let max_h = work_h - (36.0 * sys_dpi).round() as i32;
+            if ww > max_w { ww = max_w.max(560); }
+            if wh > max_h { wh = max_h.max(440); }
+            let wx = work.left + (work.right - work.left - ww) / 2;
+            let wy = work.top + ((work.bottom - work.top - wh) / 2).max(0);
+
+            let title = wide(APP_TITLE);
+            let hwnd = CreateWindowExW(0, class_name.as_ptr(), title.as_ptr(), WS_POPUP, wx, wy, ww, wh, null_mut(), null_mut(), hinst, null());
+            if hwnd.is_null() {
+                let err = GetLastError();
+                message_box_error(&format!("创建窗口失败（Win32 错误 {err}）。"), "PersonalAI · 启动失败", null_mut());
+                return;
+            }
+            let scale = GetDpiForWindow(hwnd) as f32 / 96.0;
+            let actual_big = (66.0 * scale).round() as i32;
+            // reload the header icon at the window's real DPI if it differs
+            let mut icon_big_final = icon_big;
+            if actual_big.max(64) != big_px.max(64) {
+                icon_big_final = load_icon("personalai.ico", actual_big.max(64), actual_big.max(64));
+                DestroyIcon(icon_big);
+            }
+            let radius = (22.0 * scale).round() as i32;
+            let region = CreateRoundRectRgn(0, 0, ww + 1, wh + 1, radius * 2, radius * 2);
+            SetWindowRgn(hwnd, region, 0 as windows_sys::Win32::Foundation::BOOL);
+
+            let mut boxed_state = Box::new(AppState {
+                hwnd,
+                vault,
+                dir,
+                scale,
+                icon_big: icon_big_final,
+                icon_normal,
+                icon_badge,
+                icon_big_px: actual_big.max(64),
+                cards: Vec::new(),
+                records: 0,
+                signature: String::from("__init__"),
+                scroll: 0,
+                max_scroll: 0,
+                viewport_top: 0,
+                viewport_bottom: 0,
+                buttons: Vec::new(),
+                hover: None,
+                notice: None,
+                close_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+                tray_added: false,
+                tray_badge: false,
+                tray_tip: String::new(),
+                exiting: false,
+                track_leave: false,
+            });
+            if let Err(e) = boxed_state.refresh_data() {
+                message_box_error(&format!("读取待审提案失败：\n{e}"), "PersonalAI · 启动失败", null_mut());
+                return;
+            }
+            if let Err(e) = boxed_state.add_tray() {
+                log_line(&format!("add tray failed: {e}"));
+                message_box_error(&format!("托盘图标添加失败：\n{e}\n窗口仍会打开，但关闭后会退出而不是留在托盘。"), "PersonalAI · 托盘不可用", hwnd);
+            }
+            let state_ptr = Box::into_raw(boxed_state);
+            APP.store(state_ptr, Ordering::SeqCst);
+            let state = &mut *state_ptr;
+
+            SetTimer(hwnd, TIMER_POLL, 700, None);
+            SendMessageW(hwnd, WM_SETICON, 1, state.icon_big as LPARAM);
+            SendMessageW(hwnd, WM_SETICON, 0, state.icon_normal as LPARAM);
+            ShowWindow(hwnd, SW_SHOW);
+            UpdateWindow(hwnd);
+            SetForegroundWindow(hwnd);
+            log_line(&format!("started pid={} pending={} records={} dpi={:.2}", std::process::id(), state.cards.len(), state.records, scale));
+
+            let mut msg = zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let ptr = APP.swap(null_mut(), Ordering::SeqCst);
+            if !ptr.is_null() {
+                drop(Box::from_raw(ptr));
+            }
+            log_line("exited and locked");
+        }
+    }
+}
+
+#[cfg(windows)]
+fn main() {
+    win::run();
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("personalai-tray is a Windows-only M1b prototype.");
+}

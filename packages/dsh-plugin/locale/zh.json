@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Personal AI Memory",
+    "description": "在设置里审阅 AI 提议的长期记忆、自己增改删，并把相关记忆自动召回进对话；数据保存在本机加密记忆库。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,1186 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-personal-ai-memory',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+    const API = '/personalai-dsh';
+    const CSS = `
+.pai-root {
+  --pai-layer: var(--dsw-alias-bg-layer-1, #ffffff);
+  --pai-layer2: var(--dsw-alias-bg-layer-2, #f4f6fa);
+  --pai-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, .22));
+  --pai-border2: var(--dsw-alias-border-l2, rgba(128, 128, 128, .34));
+  --pai-text: var(--dsw-alias-label-primary, #182235);
+  --pai-text2: var(--dsw-alias-label-secondary, #556278);
+  --pai-text3: var(--dsw-alias-label-tertiary, #7f8a9e);
+  --pai-blue: var(--dsw-alias-brand-primary, #2563eb);
+  --pai-green: var(--dsw-alias-state-success-primary, #0d9f6e);
+  --pai-amber: var(--dsw-alias-state-warn-primary, #b45309);
+  --pai-rose: var(--dsw-alias-state-error-primary, #d43c58);
+  color: var(--pai-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 4px 0 36px;
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  text-align: left;
+}
+.pai-root *, .pai-root *::before, .pai-root *::after { box-sizing: border-box; }
+.pai-root button, .pai-root input, .pai-root textarea, .pai-root select { font-family: inherit; }
+.pai-root button:focus-visible, .pai-root input:focus-visible, .pai-root textarea:focus-visible, .pai-root select:focus-visible {
+  outline: 2px solid var(--pai-blue); outline-offset: 2px;
+}
+.pai-hero {
+  position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  padding: 25px 27px 24px; border-radius: 22px; border: 1px solid var(--pai-border); background: var(--pai-layer);
+  box-shadow: 0 14px 34px -28px rgba(24, 82, 160, .45);
+}
+.pai-hero::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(560px 220px at -4% -30%, rgba(48, 150, 242, .22), transparent 66%),
+    radial-gradient(480px 200px at 108% 130%, rgba(50, 199, 238, .15), transparent 68%);
+}
+.pai-hero::after {
+  content: ""; position: absolute; right: -38px; bottom: -78px; width: 210px; height: 210px; border-radius: 50%;
+  border: 28px solid rgba(51, 156, 240, .06); pointer-events: none;
+}
+.pai-hero-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 16px; min-width: 0; }
+.pai-logo { width: 56px; height: 56px; flex: 0 0 56px; border-radius: 17px; overflow: hidden; box-shadow: 0 9px 20px -10px rgba(16, 88, 180, .65); }
+.pai-logo svg { display: block; width: 100%; height: 100%; }
+.pai-eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: var(--pai-blue); opacity: .9; margin-bottom: 4px; }
+.pai-title { margin: 0; font-size: 25px; font-weight: 750; letter-spacing: .02em; line-height: 1.25; color: var(--pai-text); }
+.pai-subtitle { margin: 5px 0 0; font-size: 13.2px; line-height: 1.55; color: var(--pai-text2); }
+.pai-hero-side { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 9px; flex: 0 0 auto; }
+.pai-status-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.pai-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 10px; border-radius: 999px;
+  font-size: 11.8px; font-weight: 650; white-space: nowrap; border: 1px solid transparent; line-height: 1;
+}
+.pai-pill svg { flex: 0 0 auto; }
+.pai-pill-ok { color: var(--pai-green); background: rgba(16, 185, 129, .11); border-color: rgba(16, 185, 129, .22); }
+.pai-pill-blue { color: var(--pai-blue); background: rgba(37, 99, 235, .10); border-color: rgba(37, 99, 235, .20); }
+.pai-pill-demo { color: var(--pai-amber); background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .25); }
+.pai-hero-meta { display: flex; align-items: center; gap: 6px; color: var(--pai-text3); font-size: 11.8px; }
+.pai-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .7; }
+.pai-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-top: 12px; }
+.pai-stat {
+  display: flex; align-items: center; gap: 11px; min-width: 0; padding: 13px 14px; border-radius: 15px;
+  border: 1px solid var(--pai-border); background: var(--pai-layer); transition: transform .18s ease, box-shadow .18s ease;
+}
+.pai-stat:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -20px rgba(24, 82, 160, .55); }
+.pai-stat-warm { background: linear-gradient(135deg, rgba(245, 158, 11, .075), var(--pai-layer) 62%); border-color: rgba(245, 158, 11, .24); }
+.pai-stat-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; flex: 0 0 36px; }
+.pai-bg-blue { background: rgba(37, 99, 235, .11); color: var(--pai-blue); }
+.pai-bg-green { background: rgba(16, 185, 129, .12); color: var(--pai-green); }
+.pai-bg-amber { background: rgba(245, 158, 11, .15); color: var(--pai-amber); }
+.pai-bg-violet { background: rgba(139, 92, 246, .12); color: #8b5cf6; }
+.pai-bg-rose { background: rgba(244, 63, 94, .11); color: var(--pai-rose); }
+.pai-bg-sky { background: rgba(14, 165, 233, .12); color: #0ea5e9; }
+.pai-bg-slate { background: rgba(100, 116, 139, .13); color: #64748b; }
+.pai-stat-num { font-size: 21px; line-height: 1.15; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--pai-text); }
+.pai-stat-label { margin-top: 2px; font-size: 11.8px; line-height: 1.3; color: var(--pai-text2); white-space: nowrap; }
+.pai-notice { display: flex; align-items: flex-start; gap: 9px; margin-top: 13px; padding: 11px 13px; border-radius: 12px; font-size: 13px; line-height: 1.55; border: 1px solid transparent; }
+.pai-notice svg { flex: 0 0 auto; margin-top: 2px; }
+.pai-notice-success { color: var(--pai-green); background: rgba(16, 185, 129, .10); border-color: rgba(16, 185, 129, .22); }
+.pai-notice-error { color: var(--pai-rose); background: rgba(244, 63, 94, .095); border-color: rgba(244, 63, 94, .22); }
+.pai-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; border-bottom: 1px solid var(--pai-border); }
+.pai-tabs { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.pai-tab {
+  display: inline-flex; align-items: center; gap: 7px; padding: 11px 13px 10px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent;
+  border-radius: 9px 9px 0 0; background: transparent; color: var(--pai-text2); font-size: 13.5px; font-weight: 650; cursor: pointer;
+  transition: color .16s ease, background .16s ease; white-space: nowrap;
+}
+.pai-tab:hover { color: var(--pai-text); background: rgba(128, 128, 128, .06); }
+.pai-tab-active { color: var(--pai-blue); border-bottom-color: var(--pai-blue); }
+.pai-tab-count { display: inline-grid; place-items: center; min-width: 20px; height: 19px; padding: 0 6px; border-radius: 999px; background: rgba(128, 128, 128, .12); font-size: 10.8px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.pai-tab-active .pai-tab-count { background: rgba(37, 99, 235, .12); }
+.pai-tab-amber { color: var(--pai-amber); background: rgba(245, 158, 11, .14); }
+.pai-refresh {
+  display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; height: 31px; padding: 0 9px; margin-bottom: 6px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--pai-text2); font-size: 12.2px; cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+.pai-refresh:hover:not(:disabled) { color: var(--pai-text); background: rgba(128, 128, 128, .07); border-color: var(--pai-border); }
+.pai-refresh:disabled { opacity: .6; cursor: default; }
+.pai-spin { animation: pai-spin 1s linear infinite; }
+@keyframes pai-spin { to { transform: rotate(360deg); } }
+.pai-pane { padding-top: 14px; }
+.pai-card {
+  position: relative; overflow: hidden; padding: 17px 19px 16px; margin-bottom: 12px; border-radius: 17px;
+  border: 1px solid var(--pai-border); background: var(--pai-layer);
+  box-shadow: 0 8px 24px -23px rgba(24, 82, 160, .55);
+  animation: pai-rise .24s ease both;
+}
+.pai-card::before { content: ""; position: absolute; left: 0; top: 15px; bottom: 15px; width: 3px; border-radius: 0 4px 4px 0; opacity: .8; }
+.pai-card-blue::before { background: #3b82f6; }
+.pai-card-amber::before { background: #f59e0b; }
+.pai-card-rose::before { background: #f43f5e; }
+@keyframes pai-rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.pai-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pai-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pai-badge { display: inline-flex; align-items: center; gap: 4px; height: 23px; padding: 0 8px; border-radius: 7px; font-size: 11.2px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; line-height: 1; }
+.pai-badge-blue { background: rgba(37, 99, 235, .11); color: var(--pai-blue); }
+.pai-badge-green { background: rgba(16, 185, 129, .12); color: var(--pai-green); }
+.pai-badge-amber { background: rgba(245, 158, 11, .14); color: var(--pai-amber); }
+.pai-badge-rose { background: rgba(244, 63, 94, .11); color: var(--pai-rose); }
+.pai-badge-violet { background: rgba(139, 92, 246, .12); color: #8b5cf6; }
+.pai-badge-sky { background: rgba(14, 165, 233, .12); color: #0ea5e9; }
+.pai-badge-slate { background: rgba(100, 116, 139, .13); color: var(--pai-text2); }
+.pai-badge-quiet { background: transparent; color: var(--pai-text3); border: 1px solid var(--pai-border); font-weight: 600; }
+.pai-origin { display: inline-flex; align-items: center; gap: 5px; color: var(--pai-text3); font-size: 11.8px; white-space: nowrap; }
+.pai-origin strong { color: var(--pai-text2); font-weight: 600; }
+.pai-card-title { margin: 11px 0 0; font-size: 16.5px; line-height: 1.45; font-weight: 700; letter-spacing: -.005em; color: var(--pai-text); overflow-wrap: anywhere; }
+.pai-reason { display: flex; align-items: flex-start; gap: 9px; margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: var(--pai-layer2); color: var(--pai-text2); font-size: 12.8px; line-height: 1.6; }
+.pai-reason-label { flex: 0 0 auto; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--pai-text3); padding-top: 1px; white-space: nowrap; }
+.pai-content { margin-top: 11px; color: var(--pai-text); font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pai-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.pai-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 6px; font-size: 11.3px; color: var(--pai-text2); background: rgba(128, 128, 128, .08); white-space: nowrap; }
+.pai-chip-project { color: var(--pai-blue); background: rgba(37, 99, 235, .075); font-weight: 600; }
+.pai-diff, .pai-forget-box { margin-top: 11px; }
+.pai-diff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; }
+.pai-diff-pane { min-width: 0; padding: 10px 12px 11px; border-radius: 12px; border: 1px solid transparent; }
+.pai-diff-old { background: var(--pai-layer2); border-color: var(--pai-border); color: var(--pai-text2); }
+.pai-diff-new { background: rgba(16, 185, 129, .065); border-color: rgba(16, 185, 129, .22); }
+.pai-diff-label { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; font-size: 10.8px; font-weight: 700; letter-spacing: .06em; color: var(--pai-text3); }
+.pai-diff-new .pai-diff-label { color: var(--pai-green); }
+.pai-diff-title { font-size: 13.3px; line-height: 1.55; font-weight: 700; overflow-wrap: anywhere; }
+.pai-diff-old .pai-diff-title { color: var(--pai-text2); }
+.pai-diff-body { margin-top: 4px; font-size: 12.8px; line-height: 1.68; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pai-diff-old .pai-diff-body { opacity: .86; }
+.pai-forget-box { padding: 12px 13px 12px; border-radius: 13px; background: rgba(244, 63, 94, .055); border: 1px solid rgba(244, 63, 94, .20); }
+.pai-forget-head { display: flex; align-items: flex-start; gap: 7px; color: var(--pai-rose); font-size: 12.8px; line-height: 1.55; font-weight: 600; }
+.pai-forget-head svg { flex: 0 0 auto; margin-top: 2px; }
+.pai-forget-record { margin-top: 9px; padding: 9px 11px; border-radius: 10px; background: var(--pai-layer); border: 1px solid var(--pai-border); color: var(--pai-text); }
+.pai-forget-record .pai-diff-title { font-weight: 650; }
+.pai-forget-record .pai-diff-body { color: var(--pai-text2); }
+.pai-forget-warn { margin-top: 8px; color: var(--pai-text3); font-size: 11.8px; line-height: 1.55; }
+.pai-inline-warn { display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(245, 158, 11, .10); color: var(--pai-amber); font-size: 12.3px; line-height: 1.55; }
+.pai-inline-warn svg { flex: 0 0 auto; margin-top: 2px; }
+.pai-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 15px; padding-top: 13px; border-top: 1px dashed var(--pai-border); }
+.pai-action-hint { color: var(--pai-text3); font-size: 11.8px; line-height: 1.45; }
+.pai-action-buttons { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.pai-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 35px; padding: 0 15px; border-radius: 10px;
+  border: 1px solid transparent; font-size: 13px; font-weight: 650; line-height: 1; cursor: pointer; white-space: nowrap;
+  transition: transform .14s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+.pai-btn svg { flex: 0 0 auto; }
+.pai-btn:active:not(:disabled) { transform: translateY(1px); }
+.pai-btn:disabled { opacity: .58; cursor: default; }
+.pai-btn-primary { color: #fff; background: var(--pai-blue); box-shadow: 0 8px 16px -10px rgba(37, 99, 235, .60); }
+.pai-btn-primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 9px 18px -9px rgba(37, 99, 235, .62); }
+.pai-btn-danger { color: #fff; background: #e5485f; box-shadow: 0 8px 16px -10px rgba(229, 72, 95, .55); }
+.pai-btn-danger:hover:not(:disabled) { filter: brightness(1.05); }
+.pai-btn-ghost { color: var(--pai-text2); background: var(--pai-layer); border-color: var(--pai-border2); }
+.pai-btn-ghost:hover:not(:disabled) { color: var(--pai-text); background: var(--pai-layer2); border-color: var(--pai-border2); }
+.pai-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 42px 20px 43px; border-radius: 17px; border: 1px dashed var(--pai-border2); background: linear-gradient(180deg, rgba(128, 128, 128, .025), transparent); }
+.pai-empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 17px; margin-bottom: 12px; background: rgba(37, 99, 235, .09); color: var(--pai-blue); }
+.pai-empty-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--pai-text); }
+.pai-empty-desc { margin: 5px 0 0; max-width: 420px; font-size: 12.8px; line-height: 1.65; color: var(--pai-text2); }
+.pai-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 11px; }
+.pai-list-summary { color: var(--pai-text2); font-size: 12.6px; }
+.pai-list-summary strong { color: var(--pai-text); font-weight: 700; }
+.pai-search { display: flex; align-items: center; gap: 7px; width: min(290px, 100%); height: 35px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--pai-border); background: var(--pai-layer); color: var(--pai-text3); transition: border-color .16s ease, box-shadow .16s ease; }
+.pai-search:focus-within { border-color: var(--pai-blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, .10); }
+.pai-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--pai-text); font-size: 12.8px; }
+.pai-search input::placeholder { color: var(--pai-text3); }
+.pai-record { padding: 15px 17px 13px; margin-bottom: 10px; border-radius: 15px; border: 1px solid var(--pai-border); background: var(--pai-layer); transition: border-color .16s ease, box-shadow .16s ease; }
+.pai-record:hover { border-color: var(--pai-border2); box-shadow: 0 8px 22px -22px rgba(24, 82, 160, .5); }
+.pai-record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pai-record-title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; flex: 1; }
+.pai-record-title { margin: 0; font-size: 14.8px; line-height: 1.5; font-weight: 700; color: var(--pai-text); overflow-wrap: anywhere; }
+.pai-trust { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; color: var(--pai-green); font-size: 11.4px; font-weight: 600; padding-top: 2px; white-space: nowrap; }
+.pai-record-body { margin: 8px 0 0; color: var(--pai-text); font-size: 13.6px; line-height: 1.78; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pai-record-body.pai-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.pai-record-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.pai-record-foot .pai-chips { margin-top: 4px; }
+.pai-record-right { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--pai-text3); font-size: 11.5px; }
+.pai-text-btn { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; border: 0; border-radius: 6px; background: transparent; color: var(--pai-blue); font-size: 11.8px; font-weight: 600; cursor: pointer; }
+.pai-text-btn:hover { background: rgba(37, 99, 235, .08); }
+.pai-panel { padding: 19px 20px 19px; margin-bottom: 12px; border-radius: 17px; border: 1px solid var(--pai-border); background: var(--pai-layer); }
+.pai-panel-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 13px; }
+.pai-panel-icon { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 11px; margin-top: 1px; }
+.pai-panel-title { margin: 0; font-size: 15px; line-height: 1.45; font-weight: 700; color: var(--pai-text); }
+.pai-panel-desc { margin: 3px 0 0; font-size: 12.6px; line-height: 1.6; color: var(--pai-text2); }
+.pai-info-list { display: flex; flex-direction: column; }
+.pai-info-row { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; border-top: 1px solid var(--pai-border); font-size: 12.8px; line-height: 1.65; }
+.pai-info-row:first-child { border-top: 0; padding-top: 3px; }
+.pai-info-label { flex: 0 0 68px; color: var(--pai-text3); font-size: 12px; padding-top: 1px; white-space: nowrap; }
+.pai-info-value { flex: 1; min-width: 0; color: var(--pai-text2); overflow-wrap: anywhere; }
+.pai-info-strong { color: var(--pai-text); font-weight: 600; }
+.pai-inline-ok { display: inline-flex; align-items: flex-start; gap: 4px; color: var(--pai-green); font-weight: 600; }
+.pai-inline-ok svg { flex: 0 0 auto; margin-top: 2px; }
+.pai-code { display: inline-block; max-width: 100%; padding: 3px 7px; border-radius: 6px; background: var(--pai-layer2); border: 1px solid var(--pai-border); color: var(--pai-text); font-family: "Cascadia Code", Consolas, "SFMono-Regular", monospace; font-size: 11.8px; line-height: 1.6; overflow-wrap: anywhere; }
+.pai-warn-box { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 11px; background: rgba(245, 158, 11, .095); border: 1px solid rgba(245, 158, 11, .21); color: var(--pai-amber); font-size: 12.5px; line-height: 1.65; }
+.pai-warn-box svg { flex: 0 0 auto; margin-top: 2px; }
+.pai-export-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 13px; }
+.pai-export-note { color: var(--pai-text3); font-size: 11.8px; line-height: 1.55; }
+.pai-confirm { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: 100%; padding: 11px 12px; border-radius: 11px; background: var(--pai-layer2); border: 1px solid var(--pai-border); }
+.pai-confirm-text { color: var(--pai-text); font-size: 12.7px; line-height: 1.6; }
+.pai-confirm-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.pai-export-result { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; padding: 11px 12px; border-radius: 11px; background: rgba(16, 185, 129, .085); border: 1px solid rgba(16, 185, 129, .22); color: var(--pai-green); font-size: 12.5px; line-height: 1.65; }
+.pai-export-result svg { flex: 0 0 auto; margin-top: 2px; }
+.pai-export-result .pai-code { display: block; margin-top: 5px; width: fit-content; color: var(--pai-text); }
+.pai-loadcard { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 11px; min-height: 240px; padding: 28px; border-radius: 17px; border: 1px solid var(--pai-border); background: var(--pai-layer); text-align: center; }
+.pai-loader { width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(37, 99, 235, .16); border-top-color: var(--pai-blue); animation: pai-spin .9s linear infinite; }
+.pai-loadcard-title { font-size: 14px; font-weight: 650; color: var(--pai-text); }
+.pai-loadcard-desc { max-width: 520px; font-size: 12.5px; line-height: 1.65; color: var(--pai-text2); overflow-wrap: anywhere; }
+.pai-loadcard .pai-btn { margin-top: 4px; }
+.pai-footer { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 18px; color: var(--pai-text3); font-size: 11.3px; letter-spacing: .01em; }
+.pai-toolbar-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+.pai-add-btn { height: 31px; padding: 0 11px; margin-bottom: 6px; }
+.pai-filter-row { display: flex; align-items: center; justify-content: space-between; gap: 9px; flex-wrap: wrap; margin-bottom: 11px; }
+.pai-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pai-filter-chip { display: inline-flex; align-items: center; gap: 5px; height: 29px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--pai-border); background: transparent; color: var(--pai-text2); font-size: 12px; font-weight: 600; cursor: pointer; transition: all .15s ease; }
+.pai-filter-chip:hover { color: var(--pai-text); background: var(--pai-layer2); }
+.pai-filter-chip.pai-filter-on { color: var(--pai-blue); background: rgba(37, 99, 235, .10); border-color: rgba(37, 99, 235, .30); }
+.pai-filter-count { opacity: .72; font-size: 11px; font-variant-numeric: tabular-nums; }
+.pai-cat-about { background: rgba(37, 99, 235, .11); color: var(--pai-blue); }
+.pai-cat-work { background: rgba(16, 185, 129, .12); color: var(--pai-green); }
+.pai-cat-project { background: rgba(139, 92, 246, .12); color: #7c3aed; }
+.pai-cat-recent { background: rgba(245, 158, 11, .14); color: var(--pai-amber); }
+.pai-cat-none { background: rgba(100, 116, 139, .13); color: var(--pai-text2); }
+.pai-record-actions { display: flex; align-items: center; gap: 2px; }
+.pai-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--pai-text3); cursor: pointer; transition: all .15s ease; }
+.pai-icon-btn:hover { background: var(--pai-layer2); color: var(--pai-text); }
+.pai-icon-btn.pai-icon-rose:hover { background: rgba(244, 63, 94, .09); color: var(--pai-rose); }
+.pai-trash-card { padding: 13px 15px; margin-bottom: 9px; border-radius: 13px; border: 1px solid var(--pai-border); background: var(--pai-layer2); }
+.pai-trash-title { font-size: 13.6px; font-weight: 650; color: var(--pai-text2); }
+.pai-trash-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pai-btn-small { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
+.pai-modal-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(10, 18, 35, .52); backdrop-filter: blur(3px); }
+.pai-modal { width: min(720px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 22px 24px 20px; border-radius: 20px; border: 1px solid var(--pai-border2); background: var(--pai-layer); box-shadow: 0 28px 70px -24px rgba(8, 20, 48, .55); color: var(--pai-text); animation: pai-rise .2s ease both; }
+.pai-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.pai-modal-title { margin: 0; font-size: 19px; font-weight: 750; }
+.pai-modal-desc { margin: 4px 0 0; font-size: 12.6px; line-height: 1.6; color: var(--pai-text2); }
+.pai-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.pai-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.pai-field-full { grid-column: 1 / -1; }
+.pai-field-label { font-size: 12px; font-weight: 650; color: var(--pai-text2); }
+.pai-field-hint { font-size: 11.3px; color: var(--pai-text3); line-height: 1.5; }
+.pai-input, .pai-select, .pai-textarea { width: 100%; border: 1px solid var(--pai-border2); border-radius: 10px; background: var(--pai-layer2); color: var(--pai-text); font-size: 13.4px; line-height: 1.6; padding: 9px 11px; transition: border-color .15s ease, box-shadow .15s ease; }
+.pai-input:focus, .pai-select:focus, .pai-textarea:focus { outline: none; border-color: var(--pai-blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, .11); background: var(--pai-layer); }
+.pai-textarea { min-height: 180px; resize: vertical; }
+.pai-input::placeholder, .pai-textarea::placeholder { color: var(--pai-text3); }
+.pai-form-error { margin-top: 12px; padding: 9px 11px; border-radius: 10px; background: rgba(244, 63, 94, .09); border: 1px solid rgba(244, 63, 94, .22); color: var(--pai-rose); font-size: 12.5px; line-height: 1.6; }
+.pai-modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 17px; padding-top: 14px; border-top: 1px dashed var(--pai-border); }
+.pai-banner-warn { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 9px 11px; border-radius: 10px; font-size: 12.3px; line-height: 1.6; color: var(--pai-amber); background: rgba(245, 158, 11, .085); border: 1px solid rgba(245, 158, 11, .20); }
+.pai-banner-warn svg { margin-top: 2px; }
+.pai-change-note { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: rgba(139, 92, 246, .07); color: var(--pai-text2); font-size: 12px; line-height: 1.55; }
+@media (prefers-reduced-motion: reduce) { .pai-card, .pai-spin, .pai-loader { animation: none; } .pai-stat, .pai-btn { transition: none; } }
+@media (max-width: 720px) {
+  .pai-hero { align-items: flex-start; flex-direction: column; gap: 13px; padding: 21px 20px; }
+  .pai-hero-side { align-items: flex-start; }
+  .pai-status-row { justify-content: flex-start; }
+  .pai-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .pai-diff { grid-template-columns: 1fr; }
+  .pai-form-grid { grid-template-columns: 1fr; }
+  .pai-toolbar { align-items: flex-start; flex-wrap: wrap; }
+  .pai-modal-backdrop { padding: 12px; }
+  .pai-modal { padding: 18px 16px 16px; }
+  .pai-tab { padding-left: 9px; padding-right: 9px; font-size: 12.8px; }
+  .pai-refresh span { display: none; }
+  .pai-info-row { flex-direction: column; gap: 2px; }
+  .pai-info-label { flex-basis: auto; }
+  .pai-action-hint { width: 100%; }
+}
+
+/* Personal AI visual pass: quiet ocean palette, clearer hierarchy, calmer surfaces. */
+.pai-root { --pai-blue:var(--dsw-alias-brand-primary,#2868a8); --pai-green:var(--dsw-alias-state-success-primary,#23866d); --pai-amber:var(--dsw-alias-state-warn-primary,#a96b20); --pai-rose:var(--dsw-alias-state-error-primary,#c64d61); max-width:940px; font-size:14.5px; line-height:1.68; padding-top:8px; }
+.pai-hero { padding:21px 24px; border-radius:18px; box-shadow:0 10px 30px -27px rgba(18,73,117,.45); }
+.pai-hero::before { background:radial-gradient(520px 190px at 0 0,rgba(75,159,205,.13),transparent 70%),radial-gradient(420px 180px at 100% 100%,rgba(115,184,190,.10),transparent 72%); }
+.pai-hero::after { border-color:rgba(76,151,182,.055); }
+.pai-logo { width:52px; height:52px; flex-basis:52px; border-radius:15px; box-shadow:0 7px 17px -12px rgba(12,65,111,.7); }
+.pai-eyebrow { font-size:11px; letter-spacing:.11em; margin-bottom:3px; }
+.pai-title { font-size:24px; letter-spacing:.01em; }
+.pai-subtitle { font-size:13.5px; }
+.pai-pill { height:26px; font-size:12px; font-weight:600; }
+.pai-stats { gap:9px; margin-top:10px; }
+.pai-stat { padding:11px 13px; gap:10px; border-radius:13px; box-shadow:none; }
+.pai-stat:hover { transform:translateY(-1px); box-shadow:0 7px 18px -17px rgba(20,70,105,.5); }
+.pai-stat-warm { background:color-mix(in srgb,var(--pai-amber) 7%,var(--pai-layer)); border-color:color-mix(in srgb,var(--pai-amber) 25%,var(--pai-border)); }
+.pai-stat-icon { width:33px; height:33px; flex-basis:33px; border-radius:10px; }
+.pai-stat-num { font-size:20px; }
+.pai-stat-label { font-size:12.2px; }
+.pai-toolbar { margin-top:15px; }
+.pai-tab { font-size:13.7px; padding:10px 12px 9px; }
+.pai-tab-active .pai-tab-count { background:color-mix(in srgb,var(--pai-blue) 13%,transparent); }
+.pai-pane { padding-top:13px; }
+.pai-card { padding:17px 19px 15px; border-radius:15px; box-shadow:0 5px 20px -20px rgba(18,66,104,.5); }
+.pai-card::before { width:3px; opacity:.72; }
+.pai-card-title { font-size:17px; line-height:1.5; }
+.pai-origin,.pai-action-hint,.pai-hero-meta { font-size:12.2px; }
+.pai-content { font-size:14.3px; line-height:1.78; }
+.pai-reason { font-size:13.2px; }
+.pai-diff-pane { padding:11px 13px; border-radius:10px; }
+.pai-diff-label { font-size:11.5px; }
+.pai-diff-title { font-size:13.7px; }
+.pai-diff-body { font-size:13.2px; }
+.pai-badge { height:24px; padding-inline:9px; font-size:11.7px; border-radius:7px; }
+.pai-chip { height:23px; font-size:11.8px; }
+.pai-btn { min-height:36px; height:36px; border-radius:9px; font-size:13.2px; }
+.pai-btn-primary { background:var(--pai-blue); box-shadow:0 5px 13px -10px color-mix(in srgb,var(--pai-blue) 80%,transparent); }
+.pai-btn-danger { background:#bd4358; box-shadow:0 5px 13px -10px rgba(189,67,88,.65); }
+.pai-empty { padding:36px 20px 38px; border-radius:15px; }
+.pai-empty-title { font-size:15.5px; }
+.pai-empty-desc { font-size:13.2px; }
+.pai-list-summary { font-size:13px; }
+.pai-search { height:37px; }
+.pai-search input { font-size:13.2px; }
+.pai-record { padding:15px 17px 14px; border-radius:13px; }
+.pai-record-title { font-size:15.2px; }
+.pai-record-body { font-size:14px; line-height:1.75; }
+.pai-record-right { font-size:12px; }
+.pai-text-btn { font-size:12.3px; }
+.pai-panel { padding:18px 19px; border-radius:15px; }
+.pai-panel-title { font-size:15.5px; }
+.pai-panel-desc { font-size:13px; }
+.pai-info-row { font-size:13.2px; }
+.pai-info-label { font-size:12.4px; }
+.pai-code { font-size:12.2px; }
+.pai-warn-box,.pai-notice,.pai-banner-warn { font-size:13px; }
+.pai-modal { border-radius:17px; }
+.pai-modal-title { font-size:19.5px; }
+.pai-modal-desc { font-size:13px; }
+.pai-field-label { font-size:12.8px; }
+.pai-field-hint { font-size:11.8px; }
+.pai-input,.pai-select,.pai-textarea { font-size:13.7px; }
+.pai-footer { font-size:11.8px; margin-top:16px; }
+.pai-cat-about { background:color-mix(in srgb,var(--pai-blue) 12%,transparent); color:var(--pai-blue); }
+.pai-cat-work { background:color-mix(in srgb,var(--pai-green) 12%,transparent); color:var(--pai-green); }
+.pai-cat-project { background:rgba(139,112,190,.13); color:#9875c5; }
+.pai-cat-recent { background:color-mix(in srgb,var(--pai-amber) 13%,transparent); color:var(--pai-amber); }
+.pai-cat-none { background:rgba(128,139,153,.13); color:var(--pai-text2); }
+.pai-badge-violet,.pai-bg-violet { color:#9875c5; }
+.pai-filter-chip.pai-filter-on { background:color-mix(in srgb,var(--pai-blue) 10%,var(--pai-layer)); border-color:color-mix(in srgb,var(--pai-blue) 34%,var(--pai-border)); }
+.pai-icon-btn { width:31px; height:31px; }
+@media (max-width:720px) { .pai-hero { padding:19px 18px; } .pai-stats { gap:8px; } }
+@media (max-width:560px) {
+ .pai-root { padding-top:2px; } .pai-hero { padding:17px 15px; border-radius:15px; }
+ .pai-hero-main { gap:12px; } .pai-logo { width:46px; height:46px; flex-basis:46px; border-radius:13px; }
+ .pai-title { font-size:22px; } .pai-subtitle { font-size:13px; }
+ .pai-stats { gap:7px; } .pai-stat { padding:10px; gap:8px; }
+ .pai-stat-icon { width:30px; height:30px; flex-basis:30px; }
+ .pai-stat-num { font-size:19px; } .pai-stat-label { font-size:11.8px; }
+ .pai-toolbar { gap:7px; } .pai-tabs { width:100%; overflow-x:auto; scrollbar-width:none; }
+ .pai-tabs::-webkit-scrollbar { display:none; } .pai-tab { flex:0 0 auto; }
+ .pai-toolbar-actions { width:100%; justify-content:flex-end; padding-bottom:7px; }
+ .pai-add-btn,.pai-refresh { margin-bottom:0; } .pai-card { padding:15px 14px 13px; }
+ .pai-card-actions { align-items:stretch; } .pai-action-buttons { width:100%; margin-left:0; }
+ .pai-action-buttons .pai-btn { flex:1; padding-inline:9px; }
+ .pai-record { padding:13px 13px 12px; } .pai-record-right { width:100%; justify-content:flex-end; }
+ .pai-panel { padding:15px 14px; }
+}
+
+
+/* Memory Orbit identity: calm indigo, silver-white, and a restrained rose accent. */
+.pai-root {
+  --pai-blue: #756bd4;
+  --pai-green: var(--dsw-alias-state-success-primary, #23866d);
+  --pai-amber: var(--dsw-alias-state-warn-primary, #a96b20);
+  --pai-rose: var(--dsw-alias-state-error-primary, #c64d61);
+}
+.pai-hero {
+  border-color: color-mix(in srgb, #9188e8 25%, var(--pai-border));
+  background:
+    radial-gradient(ellipse at 8% 0%, color-mix(in srgb, #8c80e8 12%, transparent), transparent 58%),
+    radial-gradient(ellipse at 100% 100%, color-mix(in srgb, #f0a9c8 10%, transparent), transparent 52%),
+    var(--pai-layer);
+}
+.pai-hero::before {
+  background:
+    radial-gradient(300px 180px at 3% 0%, rgba(143,130,231,.13), transparent 72%),
+    radial-gradient(280px 180px at 100% 100%, rgba(241,170,202,.10), transparent 72%);
+}
+.pai-hero::after {
+  width: 190px; height: 190px; right: -68px; bottom: -108px;
+  border: 1px solid rgba(177,166,245,.18);
+  box-shadow: 0 0 0 13px rgba(177,166,245,.035), 0 0 0 28px rgba(177,166,245,.025);
+}
+.pai-logo {
+  border: 1px solid rgba(220,216,255,.22);
+  box-shadow: 0 8px 24px -12px rgba(75,64,147,.72), 0 0 0 4px rgba(133,121,220,.07);
+}
+.pai-eyebrow { color: #8177dc; }
+.pai-stat-icon.pai-bg-blue,
+.pai-stat-icon.pai-bg-violet,
+.pai-stat-icon.pai-bg-sky { color: #8278dc; background: rgba(130,120,220,.12); }
+.pai-stat-icon.pai-bg-green { color: var(--pai-green); }
+.pai-stat-icon.pai-bg-amber { color: var(--pai-amber); }
+.pai-stat-icon.pai-bg-rose { color: var(--pai-rose); }
+.pai-tab-active { color: var(--pai-blue); border-bottom-color: #a59bec; }
+.pai-tab-active .pai-tab-count { background: rgba(130,120,220,.14); }
+.pai-btn-primary { background: linear-gradient(135deg, #766bd5, #655bbd); }
+.pai-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
+.pai-search:focus-within { border-color: #8e84df; box-shadow: 0 0 0 3px rgba(130,120,220,.12); }
+.pai-empty-icon { color: #8278dc; background: rgba(130,120,220,.12); }
+.pai-cat-about,.pai-cat-work,.pai-cat-project,.pai-cat-recent,.pai-cat-none {
+  background: rgba(130,120,220,.09); color: var(--pai-text2);
+}
+.pai-badge-violet,.pai-bg-violet { color: #8278dc; }
+.pai-filter-chip.pai-filter-on {
+  background: rgba(130,120,220,.10);
+  border-color: rgba(130,120,220,.34);
+}
+.pai-card-blue::before { background: #8b80df; }
+.pai-card-amber::before { background: #d5a66e; }
+.pai-card-rose::before { background: #c96a83; }
+.pai-diff-new { background: rgba(72,151,124,.055); border-color: rgba(72,151,124,.18); }
+.pai-hero-meta { letter-spacing: .01em; }
+.pai-footer { color: var(--pai-text3); }
+@media (prefers-reduced-motion: reduce) {
+  .pai-stat:hover { transform: none; }
+}
+
+`;
+
+    if (typeof document !== 'undefined' && !document.getElementById('pai-settings-style')) {
+      const style = document.createElement('style');
+      style.id = 'pai-settings-style';
+      style.textContent = CSS;
+      document.head.appendChild(style);
+    }
+
+    const ICONS = {
+      inbox: ['M4 13h4l2 3h4l2-3h4', 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z'],
+      check: ['M20 6 9 17l-5-5'],
+      checkCircle: ['M22 11.1V12a10 10 0 1 1-5.9-9.1', 'm22 4-10 10-3-3'],
+      plus: ['M12 5v14M5 12h14'],
+      edit: ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'],
+      trash: ['M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6'],
+      search: ['M21 21l-4.3-4.3', 'M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z'],
+      refresh: ['M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M3 21v-5h5'],
+      folder: ['M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'],
+      tag: ['M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V4h9l8.6 8.6a.6.6 0 0 1 0 .8Z','M7.5 8.5h.01'],
+      download: ['M12 3v12m0 0 5-5m-5 5-5-5M4 21h16'],
+      shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z'],
+      lock: ['M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z', 'M8 11V7a4 4 0 0 1 8 0v4'],
+      sparkles: ['m12 3-1.9 4.1L6 9l4.1 1.9L12 15l1.9-4.1L18 9l-4.1-1.9L12 3Z', 'M19 15l-.9 1.9L16 18l2.1.9L19 21l.9-2.1L22 18l-2.1-1.1L19 15Z'],
+      alert: ['m10.3 3.9-8.1 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.8-3.1l-8.1-14a2 2 0 0 0-3.4 0Z', 'M12 9v4M12 17h.01'],
+      info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M12 16v-4M12 8h.01'],
+      chevronDown: ['m6 9 6 6 6-6'],
+      chevronUp: ['m18 15-6-6-6 6'],
+      book: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M4 19.5V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12.5M4 19.5A2.5 2.5 0 0 0 6.5 22H20'],
+      activity: ['M22 12h-4l-3 9L9 3l-3 9H2'],
+      database: ['M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z', 'M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6', 'M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6'],
+      spark: ['M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8'],
+      x: ['M18 6 6 18M6 6l12 12'],
+      undo: ['M3 7v6h6', 'M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13'],
+      save: ['M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z', 'M17 21v-8H7v8M7 3v5h8'],
+      rotate: ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5'],
+    };
+
+    function Icon({ name, size = 16, strokeWidth = 1.8, className }) {
+      const paths = ICONS[name] || ICONS.info;
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+        className, style: { display: 'block', flexShrink: 0 },
+      }, ...paths.map((d, i) => h('path', { key: i, d })));
+    }
+
+    function MemoryOrbitMark() {
+      return h('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true', focusable: 'false' },
+        h('defs', null,
+          h('linearGradient', { id: 'paiOrbitBg', x1: 7, y1: 5, x2: 58, y2: 61, gradientUnits: 'userSpaceOnUse' },
+            h('stop', { offset: 0, stopColor: '#171a43' }),
+            h('stop', { offset: 0.58, stopColor: '#34336f' }),
+            h('stop', { offset: 1, stopColor: '#594b91' })),
+          h('linearGradient', { id: 'paiOrbitCore', x1: 20, y1: 15, x2: 45, y2: 49, gradientUnits: 'userSpaceOnUse' },
+            h('stop', { offset: 0, stopColor: '#ffffff' }),
+            h('stop', { offset: 1, stopColor: '#d9d7ff' })),
+          h('filter', { id: 'paiOrbitGlow', x: '-80%', y: '-80%', width: '260%', height: '260%' },
+            h('feGaussianBlur', { stdDeviation: 2.2 }))),
+        h('rect', { x: 2, y: 2, width: 60, height: 60, rx: 17, fill: 'url(#paiOrbitBg)' }),
+        h('circle', { cx: 32, cy: 32, r: 19.5, fill: 'none', stroke: '#c8c2ff', strokeWidth: 1.15, opacity: 0.34 }),
+        h('ellipse', { cx: 32, cy: 32, rx: 24, ry: 10.5, transform: 'rotate(-38 32 32)', fill: 'none', stroke: '#e3dfff', strokeWidth: 1.65, opacity: 0.92 }),
+        h('ellipse', { cx: 32, cy: 32, rx: 24, ry: 10.5, transform: 'rotate(42 32 32)', fill: 'none', stroke: '#a9a3ed', strokeWidth: 1.1, opacity: 0.56 }),
+        h('circle', { cx: 32, cy: 32, r: 13.4, fill: '#c7c0ff', opacity: 0.22, filter: 'url(#paiOrbitGlow)' }),
+        h('path', { d: 'M32 18.4 43.05 24.72v14.56L32 45.6l-11.05-6.32V24.72L32 18.4Z', fill: 'url(#paiOrbitCore)', stroke: '#ffffff', strokeWidth: 0.9, strokeLinejoin: 'round' }),
+        h('path', { d: 'M25.9 27h12.2M25.9 31.65h12.2M25.9 36.3h8.1', fill: 'none', stroke: '#7770b9', strokeWidth: 1.85, strokeLinecap: 'round' }),
+        h('path', { d: 'm46.5 11.2 1.65 3.55 3.85.55-2.8 2.72.66 3.82-3.36-1.8-3.36 1.8.64-3.82-2.78-2.72 3.85-.55 1.65-3.55Z', fill: '#ffd0e0' }),
+        h('circle', { cx: 13.5, cy: 40.5, r: 2.15, fill: '#ffc3d8' }),
+        h('circle', { cx: 51.5, cy: 48.5, r: 1.55, fill: '#eeeaff' }),
+        h('circle', { cx: 15.5, cy: 16, r: 1.15, fill: '#ffffff', opacity: 0.9 }));
+    }
+
+    const KINDS = {
+      new: { label: '新记忆', tone: 'blue', card: 'pai-card-blue', icon: 'plus', approve: '同意记下', hint: '同意后才会写入已确认记忆' },
+      update: { label: '想更新', tone: 'amber', card: 'pai-card-amber', icon: 'edit', approve: '同意更新', hint: '同意后替换内容，旧版本留在历史里' },
+      forget: { label: '想移入回收站', tone: 'rose', card: 'pai-card-rose', icon: 'trash', approve: '同意移入回收站', hint: '同意后先放回收站，之后可以恢复或彻底删除' },
+    };
+    const SENS = {
+      work: { label: '工作', tone: 'sky' },
+      personal: { label: '个人', tone: 'violet' },
+      private: { label: '私密', tone: 'rose' },
+      restricted: { label: '受限', tone: 'slate' },
+    };
+    const CATS = {
+      about_owner: { label: '关于主人', cls: 'pai-cat-about' },
+      work_experience: { label: '工作经验', cls: 'pai-cat-work' },
+      project_decision: { label: '项目与决策', cls: 'pai-cat-project' },
+      recent_happenings: { label: '最近干了什么', cls: 'pai-cat-recent' },
+      uncategorized: { label: '未分区', cls: 'pai-cat-none' },
+    };
+    const CAT_KEYS = ['about_owner', 'work_experience', 'project_decision', 'recent_happenings'];
+    const normCat = (c) => (CATS[c] && c !== 'uncategorized' ? c : 'uncategorized');
+    const catOf = (r) => (CATS[normCat(r && r.category)] || CATS.uncategorized);
+
+    function Badge({ tone, icon, children }) {
+      return h('span', { className: `pai-badge pai-badge-${tone}` }, icon ? h(Icon, { name: icon, size: 12, strokeWidth: 2 }) : null, children);
+    }
+
+    function CatBadge({ value }) {
+      const c = catOf({ category: value });
+      return h('span', { className: `pai-badge ${c.cls}` }, h(Icon, { name: 'tag', size: 11, strokeWidth: 1.9 }), c.label);
+    }
+
+    function MetaChips({ project, tags }) {
+      const hasProject = project && String(project).trim();
+      const list = Array.isArray(tags) ? tags.filter((t) => t && String(t).trim()) : [];
+      if (!hasProject && !list.length) return null;
+      return h('div', { className: 'pai-chips' },
+        hasProject ? h('span', { className: 'pai-chip pai-chip-project' }, h(Icon, { name: 'folder', size: 11, strokeWidth: 1.9 }), project) : null,
+        ...list.map((t, i) => h('span', { className: 'pai-chip', key: i }, '#', t)));
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '';
+      let raw = typeof iso === 'string' && /^\d+(\.\d+)?$/.test(iso.trim()) ? Number(iso) : iso;
+      const d = typeof raw === 'number' ? new Date(Math.abs(raw) < 1e12 ? raw * 1000 : raw) : new Date(raw);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      const diff = Date.now() - d.getTime();
+      if (diff >= 0 && diff < 60000) return '刚刚';
+      if (diff >= 0 && diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`;
+      if (diff >= 0 && diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function fmtBytes(n) {
+      const v = Number(n) || 0;
+      if (v < 1024) return `${v} B`;
+      if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+      return `${(v / 1024 / 1024).toFixed(1)} MB`;
+    }
+
+    async function api(path, options = {}) {
+      const init = { method: options.method || 'GET', credentials: 'same-origin', cache: 'no-store', headers: {} };
+      if (options.body !== undefined) {
+        init.body = JSON.stringify(options.body);
+        init.headers['Content-Type'] = 'application/json';
+      }
+      let response;
+      try {
+        response = await fetch(`${API}${path}`, init);
+      } catch (e) {
+        throw new Error('连不上本地记忆库服务，请确认 DSH 后端还在运行。');
+      }
+      let payload = null;
+      try { payload = await response.json(); } catch { /* handled below */ }
+      if (!response.ok || !payload || payload.ok === false) {
+        throw new Error((payload && payload.error) || `请求没有成功（HTTP ${response.status}）`);
+      }
+      return payload;
+    }
+
+    function PendingCard({ item, index, busyId, busyDecision, onDecide }) {
+      const kind = KINDS[item.kind] || KINDS.new;
+      const target = item.target || null;
+      const sensKey = item.kind === 'forget' ? (target && target.sensitivity) : (item.sensitivity || (target && target.sensitivity));
+      const sens = SENS[sensKey] || SENS.personal;
+      const isBusy = busyId === item.id;
+      const locked = busyId !== null;
+      const approveBusy = isBusy && busyDecision === 'approve';
+      const rejectBusy = isBusy && busyDecision === 'reject';
+      const stale = item.kind === 'update' && target && Number(item.base_version) !== Number(target.version);
+      const heading = item.kind === 'forget' ? `想把「${target ? target.title : '这条记忆'}」移走` : item.title;
+      const itemCat = item.category || (target && target.category) || '';
+      const categoryCell = item.kind === 'forget' ? null : h(CatBadge, { value: itemCat });
+      const changedCat = item.kind === 'update' && target && normCat(target.category) !== normCat(itemCat);
+
+      return h('article', { className: `pai-card ${kind.card}`, style: { animationDelay: `${Math.min(index, 5) * 35}ms` } },
+        h('div', { className: 'pai-card-top' },
+          h('div', { className: 'pai-badges' },
+            h(Badge, { tone: kind.tone, icon: kind.icon }, kind.label),
+            categoryCell,
+            item.kind !== 'forget' ? h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label) : null),
+          h('div', { className: 'pai-origin' },
+            h(Icon, { name: 'sparkles', size: 12, strokeWidth: 1.8 }),
+            '来自 ', h('strong', null, item.agent_id || '本地代理'), ' · ', fmtTime(item.created_at))),
+        h('h3', { className: 'pai-card-title' }, heading),
+        item.reason ? h('div', { className: 'pai-reason' },
+          h('span', { className: 'pai-reason-label' }, '提议理由'),
+          h('span', null, item.reason)) : null,
+        item.kind === 'new' ? h('div', null,
+          h('div', { className: 'pai-content' }, item.body),
+          h(MetaChips, { project: item.project, tags: item.tags })) : null,
+        item.kind === 'update' ? h('div', null,
+          !target ? h('div', { className: 'pai-inline-warn' }, h(Icon, { name: 'alert', size: 14 }), '原来的记录已经不在了，这份更新可能没法批准。') : null,
+          stale ? h('div', { className: 'pai-inline-warn' }, h(Icon, { name: 'alert', size: 14 }), `这条记忆已经更新到 v${target.version}，这份提议基于 v${item.base_version}，直接批准可能提示冲突。`) : null,
+          changedCat ? h('div', { className: 'pai-change-note' }, `分区也会变：${catOf(target || {}).label} → ${catOf({ category: itemCat }).label}`) : null,
+          h('div', { className: 'pai-diff' },
+            h('div', { className: 'pai-diff-pane pai-diff-old' },
+              h('div', { className: 'pai-diff-label' }, '原来'),
+              h('div', { className: 'pai-diff-title' }, target ? target.title : '（原记录不存在）'),
+              target ? h('div', { className: 'pai-diff-body' }, target.body) : null),
+            h('div', { className: 'pai-diff-pane pai-diff-new' },
+              h('div', { className: 'pai-diff-label' }, h(Icon, { name: 'edit', size: 11, strokeWidth: 2 }), '建议改为'),
+              h('div', { className: 'pai-diff-title' }, item.title),
+              h('div', { className: 'pai-diff-body' }, item.body),
+              h(MetaChips, { project: item.project, tags: item.tags })))) : null,
+        item.kind === 'forget' ? h('div', { className: 'pai-forget-box' },
+          h('div', { className: 'pai-forget-head' }, h(Icon, { name: 'trash', size: 14 }), '批准后先放进回收站：不再被搜索到，也不再交给 AI'),
+          target ? h('div', { className: 'pai-forget-record' },
+            h('div', { className: 'pai-diff-title' }, target.title),
+            h('div', { className: 'pai-diff-body' }, target.body)) : h('div', { className: 'pai-inline-warn', style: { marginTop: 8 } }, h(Icon, { name: 'alert', size: 14 }), '原记录已经不在了，这份提议无需再处理。'),
+          h('div', { className: 'pai-forget-warn' }, '之后可以在「数据与导出」里恢复，或点「彻底删除」永久清掉正文和旧版本。已有的导出文件或旧导出不会跟着变，需要另外处理。')) : null,
+        h('div', { className: 'pai-card-actions' },
+          h('div', { className: 'pai-action-hint' }, kind.hint),
+          h('div', { className: 'pai-action-buttons' },
+            h('button', {
+              type: 'button', className: 'pai-btn pai-btn-ghost', disabled: locked,
+              onClick: () => onDecide(item, 'reject'), 'aria-label': item.kind === 'forget' ? '保留这条记忆' : '这条先不要',
+            }, rejectBusy ? h(Icon, { name: 'refresh', size: 14, className: 'pai-spin' }) : null, rejectBusy ? '处理中…' : (item.kind === 'forget' ? '保留这条' : '先不要')),
+            h('button', {
+              type: 'button', className: `pai-btn ${item.kind === 'forget' ? 'pai-btn-danger' : 'pai-btn-primary'}`, disabled: locked,
+              onClick: () => onDecide(item, 'approve'), 'aria-label': kind.approve,
+            }, approveBusy ? h(Icon, { name: 'refresh', size: 14, className: 'pai-spin' }) : h(Icon, { name: 'check', size: 14, strokeWidth: 2.2 }), approveBusy ? '处理中…' : kind.approve))));
+    }
+
+    function RecordCard({ record, expanded, onToggle, onEdit, onTrash }) {
+      const sens = SENS[record.sensitivity] || SENS.personal;
+      const body = String(record.body || '');
+      const long = body.length > 96 || body.split('\n').length > 2;
+      return h('article', { className: 'pai-record' },
+        h('div', { className: 'pai-record-head' },
+          h('div', { className: 'pai-record-title-wrap' },
+            h('h3', { className: 'pai-record-title' }, record.title),
+            h(CatBadge, { value: record.category }),
+            h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label)),
+          h('div', { className: 'pai-record-actions' },
+            h('button', { type: 'button', className: 'pai-icon-btn', title: '编辑这条', 'aria-label': `编辑 ${record.title}`, onClick: () => onEdit(record) }, h(Icon, { name: 'edit', size: 14 })),
+            h('button', { type: 'button', className: 'pai-icon-btn pai-icon-rose', title: '移入回收站', 'aria-label': `移入回收站 ${record.title}`, onClick: () => onTrash(record) }, h(Icon, { name: 'trash', size: 14 })))),
+        h('p', { className: `pai-record-body${expanded ? ' pai-open' : ''}` }, body),
+        h('div', { className: 'pai-record-foot' },
+          h(MetaChips, { project: record.project, tags: record.tags }),
+          h('div', { className: 'pai-record-right' },
+            h('span', { title: record.id }, `v${record.version} · ${fmtTime(record.updated_at)}`),
+            long ? h('button', { type: 'button', className: 'pai-text-btn', onClick: onToggle, 'aria-expanded': !!expanded },
+              expanded ? '收起' : '展开全文', h(Icon, { name: expanded ? 'chevronUp' : 'chevronDown', size: 12, strokeWidth: 2 })) : null)));
+    }
+
+    function EditorModal({ mode, initial, onClose, onSave, busy, error }) {
+      const [form, setForm] = useState(() => ({
+        category: initial && CAT_KEYS.includes(initial.category) ? initial.category : (mode === 'add' ? 'recent_happenings' : ''),
+        title: initial && initial.title ? initial.title : '',
+        body: initial && initial.body ? initial.body : '',
+        project: initial && initial.project ? initial.project : '',
+        tags: initial && Array.isArray(initial.tags) ? initial.tags.join(', ') : '',
+        sensitivity: initial && SENS[initial.sensitivity] ? initial.sensitivity : 'personal',
+      }));
+      const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
+      useEffect(() => {
+        const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [busy, onClose]);
+      function submit(e) {
+        e.preventDefault();
+        if (busy) return;
+        onSave({
+          category: form.category, title: form.title, body: form.body, project: form.project,
+          tags: form.tags.split(/[,，]/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean),
+          sensitivity: form.sensitivity,
+        });
+      }
+      return h('div', { className: 'pai-modal-backdrop', onMouseDown: (e) => { if (e.target === e.currentTarget && !busy) onClose(); } },
+        h('form', { className: 'pai-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': mode === 'add' ? '记一条新记忆' : '编辑记忆', onSubmit: submit },
+          h('div', { className: 'pai-modal-head' },
+            h('div', null,
+              h('h2', { className: 'pai-modal-title' }, mode === 'add' ? '记一条新记忆' : '改这条记忆'),
+              h('p', { className: 'pai-modal-desc' }, mode === 'add' ? '你自己亲手记的不用等审批；保存后会直接出现在已记住里，并只按授权范围交给 AI。' : '改完仍是你确认过的记忆；旧版本留在加密库里，不会丢掉。')),
+            h('button', { type: 'button', className: 'pai-icon-btn', onClick: onClose, disabled: busy, 'aria-label': '关闭' }, h(Icon, { name: 'x', size: 16 }))),
+          h('div', { className: 'pai-form-grid' },
+            h('label', { className: 'pai-field pai-field-full' },
+              h('span', { className: 'pai-field-label' }, '标题'),
+              h('input', { className: 'pai-input', type: 'text', value: form.title, maxLength: 200, required: true, placeholder: '一句话说清这条记的是什么', onChange: (e) => set('title', e.target.value) })),
+            h('label', { className: 'pai-field' },
+              h('span', { className: 'pai-field-label' }, '放在哪个分区'),
+              h('select', { className: 'pai-select', value: form.category, required: true, onChange: (e) => set('category', e.target.value) },
+                form.category === '' ? h('option', { value: '', disabled: true }, '请选择一个分区') : null,
+                ...CAT_KEYS.map((k) => h('option', { key: k, value: k }, CATS[k].label))),
+              h('span', { className: 'pai-field-hint' }, '关于主人是稳定的个人情况；项目与决策放项目里的取舍；最近干了什么记琐事。')),
+            h('label', { className: 'pai-field' },
+              h('span', { className: 'pai-field-label' }, '谁能看到'),
+              h('select', { className: 'pai-select', value: form.sensitivity, onChange: (e) => set('sensitivity', e.target.value) },
+                ...Object.keys(SENS).map((k) => h('option', { key: k, value: k }, SENS[k].label))),
+              h('span', { className: 'pai-field-hint' }, '私密和受限只留本机；个人、工作按每个 AI 的授权范围提供。')),
+            h('label', { className: 'pai-field' },
+              h('span', { className: 'pai-field-label' }, '项目（可不填）'),
+              h('input', { className: 'pai-input', type: 'text', value: form.project, maxLength: 120, placeholder: '比如 personal-ai', onChange: (e) => set('project', e.target.value) })),
+            h('label', { className: 'pai-field' },
+              h('span', { className: 'pai-field-label' }, '标签（可不填）'),
+              h('input', { className: 'pai-input', type: 'text', value: form.tags, placeholder: '用逗号分开，比如 喜好, 口味', onChange: (e) => set('tags', e.target.value) })),
+            h('label', { className: 'pai-field pai-field-full' },
+              h('span', { className: 'pai-field-label' }, '内容'),
+              h('textarea', { className: 'pai-textarea', value: form.body, required: true, placeholder: '把要记住的事写在这里。越具体，AI 下次越能用得上。', onChange: (e) => set('body', e.target.value) }))),
+          error ? h('div', { className: 'pai-form-error', role: 'alert' }, error) : null,
+          h('div', { className: 'pai-modal-actions' },
+            h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: onClose, disabled: busy }, '先不写了'),
+            h('button', { type: 'submit', className: 'pai-btn pai-btn-primary', disabled: busy },
+              busy ? h(Icon, { name: 'refresh', size: 14, className: 'pai-spin' }) : h(Icon, { name: mode === 'add' ? 'save' : 'check', size: 14 }),
+              busy ? '正在保存…' : (mode === 'add' ? '记下来' : '保存修改')))));
+    }
+
+    function Hero({ data }) {
+      const ok = data && data.integrity && data.integrity.ok === true;
+      return h('section', { className: 'pai-hero' },
+        h('div', { className: 'pai-hero-main' },
+          h('div', { className: 'pai-logo' }, h(MemoryOrbitMark, null)),
+          h('div', { style: { minWidth: 0 } },
+            h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI MEMORY  ·  多维记忆'),
+            h('h1', { className: 'pai-title' }, 'Personal AI Memory'),
+            h('p', { className: 'pai-subtitle' }, '多维记忆：AI 提议、你点头；想自己加、想改想删也可以。'))),
+        h('div', { className: 'pai-hero-side' },
+          h('div', { className: 'pai-status-row' },
+            h('span', { className: 'pai-pill pai-pill-blue' }, h(Icon, { name: 'lock', size: 12, strokeWidth: 2 }), '本地加密'),
+            ok ? h('span', { className: 'pai-pill pai-pill-ok' }, h(Icon, { name: 'shield', size: 12, strokeWidth: 2 }), '完整性通过') : null,
+            data && data.demo ? h('span', { className: 'pai-pill pai-pill-demo' }, h(Icon, { name: 'sparkles', size: 12, strokeWidth: 2 }), '演示库 · 合成数据') : null),
+          h('div', { className: 'pai-hero-meta' },
+            h('span', null, 'M0 技术预览'), h('span', { className: 'pai-dot' }), h('span', null, '数据只在本机'))));
+    }
+
+    function DataTab({ data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult, onRestore, onPurgeRequest, busyRecord }) {
+      const integrity = data.integrity || {};
+      const trashed = Array.isArray(data.trashed) ? data.trashed : [];
+      const exportAction = confirmExport
+        ? h('div', { className: 'pai-confirm' },
+            h('div', { className: 'pai-confirm-text' }, `确定把这 ${data.records.length} 条已确认记忆导出为明文 Markdown 吗？`),
+            h('div', { className: 'pai-confirm-buttons' },
+              h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: () => setConfirmExport(false), disabled: exportBusy }, '再想想'),
+              h('button', { type: 'button', className: 'pai-btn pai-btn-danger', onClick: onExport, disabled: exportBusy },
+                exportBusy ? h(Icon, { name: 'refresh', size: 14, className: 'pai-spin' }) : h(Icon, { name: 'download', size: 14, strokeWidth: 2 }),
+                exportBusy ? '正在导出…' : '我明白，导出明文')))
+        : h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: () => setConfirmExport(true), disabled: exportBusy },
+            h(Icon, { name: 'download', size: 14, strokeWidth: 2 }), '导出明文…');
+      const exportResultView = exportResult
+        ? h('div', { className: 'pai-export-result', role: 'status' },
+            h(Icon, { name: 'checkCircle', size: 15 }),
+            h('div', null,
+              h('div', null, `已导出 ${exportResult.count ?? 0} 条明文记忆。`),
+              h('code', { className: 'pai-code' }, exportResult.out_dir),
+              h('div', { style: { marginTop: 4, color: 'var(--pai-text2)', fontSize: '11.8px' } }, '请妥善保管这份文件夹；需要清理时自己删掉即可，加密库不受影响。')))
+        : null;
+      return h('div', { className: 'pai-pane' },
+        h('section', { className: 'pai-panel', 'aria-label': '本机数据状态' },
+          h('div', { className: 'pai-panel-head' },
+            h('div', { className: 'pai-panel-icon pai-bg-blue' }, h(Icon, { name: 'database', size: 18 })),
+            h('div', null,
+              h('h2', { className: 'pai-panel-title' }, '本机数据'),
+              h('p', { className: 'pai-panel-desc' }, '已确认的记忆、等待审阅的提议和回收站，都收在这一个加密库里。'))),
+          h('div', { className: 'pai-info-list' },
+            h('div', { className: 'pai-info-row' },
+              h('div', { className: 'pai-info-label' }, '存放位置'),
+              h('div', { className: 'pai-info-value' }, h('code', { className: 'pai-code' }, data.vault_dir))),
+            h('div', { className: 'pai-info-row' },
+              h('div', { className: 'pai-info-label' }, '加密方式'),
+              h('div', { className: 'pai-info-value' }, '正文和提议用 XChaCha20-Poly1305 逐条加密后才落盘；搜索索引只在解锁后的内存里，不留明文到磁盘。')),
+            h('div', { className: 'pai-info-row' },
+              h('div', { className: 'pai-info-label' }, '钥匙保护'),
+              h('div', { className: 'pai-info-value' }, '由 Windows DPAPI 绑定当前登录账户。它能保护离线磁盘，但不隔离同一账户下运行的其他程序。')),
+            h('div', { className: 'pai-info-row' },
+              h('div', { className: 'pai-info-label' }, '完整性'),
+              h('div', { className: 'pai-info-value' },
+                h('span', { className: 'pai-inline-ok' }, h(Icon, { name: 'shield', size: 13, strokeWidth: 2 }), '校验通过'),
+                `　审计链 ${integrity.audit_entries ?? 0} 条，只记元数据与指纹，不记正文。`)),
+            h('div', { className: 'pai-info-row' },
+              h('div', { className: 'pai-info-label' }, '占用空间'),
+              h('div', { className: 'pai-info-value' }, h('span', { className: 'pai-info-strong' }, fmtBytes(data.files_bytes)), '（加密库与钥匙文件）')),
+            h('div', { className: 'pai-info-row' },
+              h('div', { className: 'pai-info-label' }, '代理可见性'),
+              h('div', { className: 'pai-info-value' }, '私密、受限的内容只留在本机；工作、个人的内容按你给每个代理的授权范围提供。')))),
+        h('section', { className: 'pai-panel', 'aria-label': '导出明文' },
+          h('div', { className: 'pai-panel-head' },
+            h('div', { className: 'pai-panel-icon pai-bg-violet' }, h(Icon, { name: 'download', size: 18 })),
+            h('div', null,
+              h('h2', { className: 'pai-panel-title' }, '导出 Markdown 明文'),
+              h('p', { className: 'pai-panel-desc' }, '把已确认的记忆导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
+          h('div', { className: 'pai-warn-box' },
+            h(Icon, { name: 'alert', size: 14 }),
+            h('span', null, '导出的是明文，一旦生成就会离开加密库。请只放到你信任并受保护的位置；旧的导出文件不会跟着「忘记」或删除自动消失。')),
+          h('div', { className: 'pai-export-row' },
+            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${data.records.length} 条已确认记忆可导出（回收站里的不导出）`) : null,
+            exportAction),
+          exportResultView),
+        h('section', { className: 'pai-panel', 'aria-label': '回收站' },
+          h('div', { className: 'pai-panel-head' },
+            h('div', { className: 'pai-panel-icon pai-bg-rose' }, h(Icon, { name: 'trash', size: 18 })),
+            h('div', null,
+              h('h2', { className: 'pai-panel-title' }, `回收站${trashed.length ? ` · ${trashed.length} 条` : ''}`),
+              h('p', { className: 'pai-panel-desc' }, '移进来的记忆不再被搜索到、也不会交给 AI。你可以随时恢复；彻底删除后正文和旧版本就回不来了。'))),
+          trashed.length === 0
+            ? h('div', { className: 'pai-export-note', style: { padding: '4px 2px' } }, '回收站是空的。在「已记住」里点垃圾桶，或同意 AI 的移除提议，都会先放到这里。')
+            : trashed.map((record) => h('article', { key: record.id, className: 'pai-trash-card' },
+                h('div', { className: 'pai-record-head' },
+                  h('div', { className: 'pai-record-title-wrap' },
+                    h('span', { className: 'pai-trash-title' }, record.title),
+                    h(CatBadge, { value: record.category }),
+                    h('span', { className: `pai-badge pai-badge-${(SENS[record.sensitivity] || SENS.personal).tone}` }, (SENS[record.sensitivity] || SENS.personal).label)),
+                  h('span', { className: 'pai-origin' }, '移入于 ', fmtTime(record.deleted_at))),
+                h('p', { className: 'pai-record-body', style: { marginTop: 6, WebkitLineClamp: 2 } }, record.body),
+                h('div', { className: 'pai-trash-actions', style: { marginTop: 10 } },
+                  h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: busyRecord !== null, onClick: () => onRestore(record) },
+                    busyRecord === `restore:${record.id}` ? h(Icon, { name: 'refresh', size: 13, className: 'pai-spin' }) : h(Icon, { name: 'undo', size: 13 }), '恢复'),
+                  h('button', { type: 'button', className: 'pai-btn pai-btn-danger pai-btn-small', disabled: busyRecord !== null, onClick: () => onPurgeRequest(record) },
+                    h(Icon, { name: 'trash', size: 13 }), '彻底删除…'))))));
+    }
+
+    function App() {
+      const [data, setData] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [refreshing, setRefreshing] = useState(false);
+      const [loadError, setLoadError] = useState('');
+      const [tab, setTab] = useState('pending');
+      const [notice, setNotice] = useState(null);
+      const [busyId, setBusyId] = useState(null);
+      const [busyDecision, setBusyDecision] = useState(null);
+      const [busyRecord, setBusyRecord] = useState(null);
+      const [query, setQuery] = useState('');
+      const [catFilter, setCatFilter] = useState('all');
+      const [expanded, setExpanded] = useState({});
+      const [editor, setEditor] = useState(null);
+      const [saving, setSaving] = useState(false);
+      const [saveError, setSaveError] = useState('');
+      const [purgeTarget, setPurgeTarget] = useState(null);
+      const [confirmExport, setConfirmExport] = useState(false);
+      const [exportBusy, setExportBusy] = useState(false);
+      const [exportResult, setExportResult] = useState(null);
+      const busyRef = useRef(false);
+      const aliveRef = useRef(true);
+      const quietTickRef = useRef(false);
+
+      const load = useCallback(async (silent = false) => {
+        if (!silent) setRefreshing(true);
+        try {
+          const next = await api('/overview');
+          if (!aliveRef.current) return;
+          setData(next);
+          setLoadError('');
+        } catch (e) {
+          if (!aliveRef.current) return;
+          if (!silent) setLoadError(e.message || String(e));
+          else quietTickRef.current = true;
+        } finally {
+          if (!aliveRef.current) return;
+          setLoading(false);
+          if (!silent) setRefreshing(false);
+        }
+      }, []);
+
+      useEffect(() => {
+        aliveRef.current = true;
+        load(false);
+        const timer = setInterval(() => {
+          if (document.visibilityState === 'visible' && !busyRef.current && !exportBusy && !busyRecord && !editor) load(true);
+        }, 15000);
+        return () => { aliveRef.current = false; clearInterval(timer); };
+      }, [load, exportBusy, busyRecord, editor]);
+
+      useEffect(() => {
+        if (!notice) return undefined;
+        const timer = setTimeout(() => setNotice(null), 6500);
+        return () => clearTimeout(timer);
+      }, [notice]);
+
+      async function onDecide(item, decision) {
+        if (busyRef.current) return;
+        busyRef.current = true;
+        setBusyId(item.id);
+        setBusyDecision(decision);
+        setNotice(null);
+        try {
+          await api('/decide', { method: 'POST', body: { id: item.id, decision } });
+          let text;
+          if (decision === 'reject') text = item.kind === 'forget' ? '好，这条记忆先留着。' : '好，这条先不记。';
+          else if (item.kind === 'new') text = '记下了。它现在是已确认记忆，放进了对应分区，只按授权范围提供。';
+          else if (item.kind === 'update') text = '改好了。新内容已替换，原版本留在版本历史里。';
+          else text = '已移入回收站。它不再参与搜索，要恢复或彻底删除可以去「数据与导出」。';
+          setNotice({ kind: 'success', text });
+          await load(false);
+        } catch (e) {
+          setNotice({ kind: 'error', text: `没办成：${e.message || String(e)}` });
+          await load(false);
+        } finally {
+          busyRef.current = false;
+          setBusyId(null);
+          setBusyDecision(null);
+        }
+      }
+
+      async function saveRecord(payload) {
+        if (!editor || saving) return;
+        setSaving(true);
+        setSaveError('');
+        try {
+          if (editor.mode === 'add') {
+            await api('/owner-add', { method: 'POST', body: payload });
+            setEditor(null);
+            setCatFilter('all');
+            setTab('records');
+            setNotice({ kind: 'success', text: '记下了，是你亲手写的那条。' });
+          } else {
+            await api('/owner-update', { method: 'POST', body: { id: editor.record.id, expected_version: editor.record.version, record: payload } });
+            setEditor(null);
+            setNotice({ kind: 'success', text: '改好了。旧版本还在加密库里留着。' });
+          }
+          await load(false);
+        } catch (e) {
+          setSaveError(`没保存上：${e.message || String(e)}`);
+        } finally {
+          setSaving(false);
+        }
+      }
+
+      async function recordAction(verb, record, successText) {
+        if (busyRecord !== null) return;
+        setBusyRecord(verb === 'restore' ? `restore:${record.id}` : record.id);
+        setNotice(null);
+        try {
+          await api(`/owner-${verb}`, { method: 'POST', body: { id: record.id } });
+          setNotice({ kind: 'success', text: successText });
+          if (verb === 'trash') {
+            setExpanded((prev) => { const n = { ...prev }; delete n[record.id]; return n; });
+            await load(false);
+          } else {
+            await load(false);
+          }
+        } catch (e) {
+          setNotice({ kind: 'error', text: `没办成：${e.message || String(e)}` });
+          await load(false);
+        } finally {
+          setBusyRecord(null);
+        }
+      }
+
+      async function doPurge() {
+        if (!purgeTarget) return;
+        const record = purgeTarget;
+        if (busyRecord !== null) return;
+        busyRef.current = true;
+        setPurgeTarget(null);
+        setBusyRecord(record.id);
+        setNotice(null);
+        try {
+          await api('/owner-purge', { method: 'POST', body: { id: record.id } });
+          setNotice({ kind: 'success', text: '彻底删掉了。这条的正文、旧版本和回收站记录都已经从加密库里清走；已有的导出文件不会自动消失。' });
+          await load(false);
+        } catch (e) {
+          setNotice({ kind: 'error', text: `没删成：${e.message || String(e)}` });
+          await load(false);
+        } finally {
+          busyRef.current = false;
+          setBusyRecord(null);
+        }
+      }
+
+      async function onExport() {
+        if (exportBusy) return;
+        setExportBusy(true);
+        setNotice(null);
+        try {
+          const r = await api('/export', { method: 'POST', body: { confirm: true } });
+          setExportResult({ count: r.count, out_dir: r.out_dir });
+          setConfirmExport(false);
+          setNotice({ kind: 'success', text: `已导出 ${r.count ?? 0} 条明文 Markdown，请妥善保管。` });
+        } catch (e) {
+          setNotice({ kind: 'error', text: `导出没有成功：${e.message || String(e)}` });
+        } finally {
+          setExportBusy(false);
+        }
+      }
+
+      const records = useMemo(() => (data && Array.isArray(data.records) ? data.records : []), [data]);
+      const categoryCounts = useMemo(() => {
+        const counts = { all: records.length, about_owner: 0, work_experience: 0, project_decision: 0, recent_happenings: 0, uncategorized: 0 };
+        for (const r of records) counts[normCat(r.category)] += 1;
+        return counts;
+      }, [records]);
+      const filteredRecords = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        return records.filter((r) => {
+          if (catFilter !== 'all' && normCat(r.category) !== catFilter) return false;
+          if (!q) return true;
+          return [r.title, r.body, r.project, ...(Array.isArray(r.tags) ? r.tags : []), catOf(r).label].join(' ').toLowerCase().includes(q);
+        });
+      }, [records, query, catFilter]);
+
+      if (loading && !data) {
+        return h('div', { className: 'pai-root' },
+          h(Hero, { data: null }),
+          h('div', { className: 'pai-loadcard', style: { marginTop: 14 } },
+            h('div', { className: 'pai-loader', 'aria-hidden': 'true' }),
+            h('div', { className: 'pai-loadcard-title' }, '正在打开加密记忆库…'),
+            h('div', { className: 'pai-loadcard-desc' }, '正在本机解密并校验完整性。')));
+      }
+      if (!data) {
+        return h('div', { className: 'pai-root' },
+          h(Hero, { data: null }),
+          h('div', { className: 'pai-loadcard', style: { marginTop: 14 } },
+            h('div', { className: 'pai-empty-icon pai-bg-rose', style: { marginBottom: 0 } }, h(Icon, { name: 'alert', size: 22 })),
+            h('div', { className: 'pai-loadcard-title' }, '记忆库暂时打不开'),
+            h('div', { className: 'pai-loadcard-desc' }, loadError || '本地记忆库服务没有返回数据。'),
+            h('button', { type: 'button', className: 'pai-btn pai-btn-primary', disabled: refreshing, onClick: () => load(false) },
+              h(Icon, { name: 'refresh', size: 14, className: refreshing ? 'pai-spin' : undefined }), refreshing ? '再试一次…' : '再试一次')));
+      }
+
+      const counts = data.counts || { records: 0, pending: 0, agents: 0, trashed: 0 };
+      const pending = Array.isArray(data.pending) ? data.pending : [];
+      const trashed = Array.isArray(data.trashed) ? data.trashed : [];
+      const tabs = [
+        { id: 'pending', label: '待你确认', count: counts.pending, icon: 'inbox' },
+        { id: 'records', label: '已记住', count: counts.records, icon: 'book' },
+        { id: 'data', label: '数据与导出', count: null, icon: 'shield' },
+      ];
+      const filterKeys = ['all', ...CAT_KEYS];
+      if (categoryCounts.uncategorized > 0) filterKeys.push('uncategorized');
+
+      return h('div', { className: 'pai-root' },
+        h(Hero, { data }),
+        notice ? h('div', { className: `pai-notice pai-notice-${notice.kind}`, role: notice.kind === 'error' ? 'alert' : 'status' },
+          h(Icon, { name: notice.kind === 'error' ? 'alert' : 'checkCircle', size: 15 }),
+          h('span', null, notice.text)) : null,
+        !notice && loadError ? h('div', { className: 'pai-notice pai-notice-error', role: 'alert' },
+          h(Icon, { name: 'alert', size: 15 }), h('span', null, `刷新没成功：${loadError}`)) : null,
+        h('section', { className: 'pai-stats', 'aria-label': '记忆库概览' },
+          h('div', { className: `pai-stat${counts.pending > 0 ? ' pai-stat-warm' : ''}` },
+            h('div', { className: 'pai-stat-icon pai-bg-amber' }, h(Icon, { name: 'inbox', size: 18 })),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, counts.pending), h('div', { className: 'pai-stat-label' }, '待你确认'))),
+          h('div', { className: 'pai-stat' },
+            h('div', { className: 'pai-stat-icon pai-bg-green' }, h(Icon, { name: 'checkCircle', size: 18 })),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, counts.records), h('div', { className: 'pai-stat-label' }, '已记住'))),
+          h('div', { className: 'pai-stat' },
+            h('div', { className: 'pai-stat-icon pai-bg-rose' }, h(Icon, { name: 'trash', size: 18 })),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, trashed.length), h('div', { className: 'pai-stat-label' }, '回收站'))),
+          h('div', { className: 'pai-stat' },
+            h('div', { className: 'pai-stat-icon pai-bg-violet' }, h(Icon, { name: 'lock', size: 18 })),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num', style: { fontSize: 18, lineHeight: '25px' } }, fmtBytes(data.files_bytes)), h('div', { className: 'pai-stat-label' }, '加密库占用')))),
+        h('div', { className: 'pai-toolbar' },
+          h('div', { className: 'pai-tabs', role: 'tablist', 'aria-label': '记忆库分区' },
+            ...tabs.map((t) => h('button', {
+              key: t.id, type: 'button', role: 'tab', 'aria-selected': tab === t.id, className: `pai-tab${tab === t.id ? ' pai-tab-active' : ''}`,
+              onClick: () => setTab(t.id),
+            }, h(Icon, { name: t.icon, size: 15 }), t.label, t.count !== null && t.id !== 'pending' ? h('span', { className: 'pai-tab-count' }, t.count) : (t.id === 'pending' && counts.pending > 0 ? h('span', { className: 'pai-tab-count pai-tab-amber' }, counts.pending) : null))),
+          h('div', { className: 'pai-toolbar-actions' },
+            h('button', { type: 'button', className: 'pai-btn pai-btn-primary pai-add-btn', onClick: () => { setSaveError(''); setEditor({ mode: 'add' }); }, title: '亲手记一条', 'aria-label': '记一条新记忆' },
+              h(Icon, { name: 'plus', size: 14, strokeWidth: 2.2 }), '记一条'),
+            h('button', { type: 'button', className: 'pai-refresh', onClick: () => load(false), disabled: refreshing || busyId !== null || busyRecord !== null, title: '重新读取记忆库', 'aria-label': '刷新记忆库' },
+              h(Icon, { name: 'refresh', size: 14, className: refreshing ? 'pai-spin' : undefined }), h('span', null, refreshing ? '正在读…' : '刷新'))))),
+        tab === 'pending' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '待你确认' },
+          pending.length === 0
+            ? h('div', { className: 'pai-empty' },
+              h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'inbox', size: 24 })),
+              h('h3', { className: 'pai-empty-title' }, '现在没有等你拍板的提议'),
+              h('p', { className: 'pai-empty-desc' }, 'AI 想记下、修改或移除什么时，会先放到这里。你同意之前，它不会变成已确认记忆。想自己写一条，也可以点右上角「记一条」。'))
+            : pending.map((item, i) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide }))) : null,
+        tab === 'records' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '已记住' },
+          h('div', { className: 'pai-list-head' },
+            h('div', { className: 'pai-list-summary' }, records.length ? `共 ${records.length} 条已确认记忆${(query.trim() || catFilter !== 'all') ? `，当前筛出 ${filteredRecords.length} 条` : ''}` : '还没有已确认的记忆'),
+            records.length ? h('label', { className: 'pai-search' },
+              h(Icon, { name: 'search', size: 14 }),
+              h('input', { type: 'search', value: query, onChange: (e) => setQuery(e.target.value), placeholder: '搜标题、内容、项目或标签', 'aria-label': '搜索已确认的记忆' })) : null),
+          records.length ? h('div', { className: 'pai-filter-row', 'aria-label': '按分区筛选' },
+            h('div', { className: 'pai-filter-chips' },
+              ...filterKeys.map((k) => h('button', { key: k, type: 'button', className: `pai-filter-chip${catFilter === k ? ' pai-filter-on' : ''}`, 'aria-pressed': catFilter === k, onClick: () => setCatFilter(k) },
+                k === 'all' ? '全部' : CATS[k].label, h('span', { className: 'pai-filter-count' }, categoryCounts[k]))))) : null,
+          records.length === 0
+            ? h('div', { className: 'pai-empty' },
+              h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'book', size: 24 })),
+              h('h3', { className: 'pai-empty-title' }, '记忆库还是空的'),
+              h('p', { className: 'pai-empty-desc' }, '等第一条建议被你同意后，它就会出现在这里；你也可以自己点「记一条」写下来。'))
+            : filteredRecords.length === 0
+              ? h('div', { className: 'pai-empty' },
+                h('div', { className: 'pai-empty-icon pai-bg-violet' }, h(Icon, { name: 'search', size: 24 })),
+                h('h3', { className: 'pai-empty-title' }, query.trim() ? '没翻到相关的记忆' : '这个分区还没记东西'),
+                h('p', { className: 'pai-empty-desc' }, query.trim() ? '换个关键词，或切到「全部」看看。' : `「${CATS[catFilter].label}」还是空的。可以切到其他分区，或者点「记一条」放进来。`))
+              : filteredRecords.map((record) => h(RecordCard, {
+                key: record.id, record, expanded: !!expanded[record.id],
+                onToggle: () => setExpanded((prev) => ({ ...prev, [record.id]: !prev[record.id] })),
+                onEdit: (r) => { setSaveError(''); setEditor({ mode: 'edit', record: r }); },
+                onTrash: (r) => recordAction('trash', r, '已移入回收站。可以恢复，也可以去「数据与导出」里彻底删除。'),
+              }))) : null,
+        tab === 'data' ? h(DataTab, { data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult,
+          onRestore: (r) => recordAction('restore', r, `「${r.title}」已经恢复到已记住里了。`),
+          onPurgeRequest: (r) => setPurgeTarget(r), busyRecord }) : null,
+        editor ? h(EditorModal, {
+          key: editor.mode === 'edit' ? `edit-${editor.record.id}-${editor.record.version}` : 'add',
+          mode: editor.mode, initial: editor.mode === 'edit' ? editor.record : null,
+          onClose: () => { if (!saving) { setEditor(null); setSaveError(''); } },
+          onSave: saveRecord, busy: saving, error: saveError,
+        }) : null,
+        purgeTarget ? h('div', { className: 'pai-modal-backdrop', onMouseDown: (e) => { if (e.target === e.currentTarget) setPurgeTarget(null); } },
+          h('div', { className: 'pai-modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': '确认彻底删除', style: { width: 'min(480px, 100%)' } },
+            h('div', { className: 'pai-modal-head' },
+              h('div', null,
+                h('h2', { className: 'pai-modal-title' }, `彻底删除「${purgeTarget.title}」？`),
+                h('p', { className: 'pai-modal-desc' }, '这一步不可恢复：加密库里的正文、旧版本和回收站记录都会被清掉，之后搜不到、也找不回。已经导出的明文文件或旧导出不会跟着消失。')),
+              h('button', { type: 'button', className: 'pai-icon-btn', onClick: () => setPurgeTarget(null), 'aria-label': '关闭' }, h(Icon, { name: 'x', size: 16 }))),
+            h('div', { className: 'pai-modal-actions' },
+              h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: () => setPurgeTarget(null) }, '先留着'),
+              h('button', { type: 'button', className: 'pai-btn pai-btn-danger', onClick: doPurge },
+                h(Icon, { name: 'trash', size: 14 }), '彻底删除')))) : null,
+        h('footer', { className: 'pai-footer' },
+          h(Icon, { name: 'sparkles', size: 12, strokeWidth: 1.7 }),
+          h('span', null, 'Personal AI Memory · 多维记忆'), h('span', { className: 'pai-dot' }), h('span', null, '记忆由你掌握，AI 只在授权范围内使用')));
+    }
+
+    function NotebookNavIcon({ size = 18, active = false } = {}) {
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.7,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        focusable: 'false',
+        style: { display: 'block', flex: 'none', opacity: active ? 1 : 0.82 },
+      },
+        // A compact open notebook, recognizable at the settings sidebar's 16px size.
+        h('path', { d: 'M5 5.25A2.25 2.25 0 0 1 7.25 3H18v16H7.25A2.25 2.25 0 0 1 5 16.75v-11.5Z' }),
+        h('path', { d: 'M5 6.5H3.75v10.75A2.25 2.25 0 0 0 6 19.5h12' }),
+        h('path', { d: 'M8 7h6.5M8 10.5h6.5' }),
+        h('path', { d: 'm17.2 2.5.8 1.65 1.8.25-1.3 1.25.3 1.8-1.6-.85-1.6.85.3-1.8-1.3-1.25 1.8-.25.8-1.65Z', fill: 'currentColor', stroke: 'none' })
+      );
+    }
+
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'personalai-notebook',
+          order: 60,
+          label: 'Personal AI Memory',
+        }, App));
+        // DSH 0.2.2+ provides the native keyed settings icon slot.
+        // Match the id of the settings.section contribution above.
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: 'personalai-notebook',
+        }, NotebookNavIcon));
+      },
+    };
+  },
+});

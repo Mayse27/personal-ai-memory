@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Personal AI Memory",
+    "description": "Review AI-proposed memories, edit confirmed ones, and inject relevant recall into DSH chats from a local encrypted vault.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,22 @@
+# Build output
+/.cargo/
+/target/
+node_modules/
+__pycache__/
+
+# Local secrets and configuration
+.env
+.env.*
+*.key
+key.dpapi
+cordis.patch.local.yml
+
+# Vault data, exports, and backups must never be committed
+*.db
+*.db-wal
+*.db-shm
+vault/
+vaults/
+exports/
+backups/
+*.pai-export.zip
