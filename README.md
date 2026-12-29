@@ -9,9 +9,9 @@
 <p align="center"><strong>本地优先、加密落盘的 AI 长期记忆。</strong><br>
 记住关于你的信息、用得上的工作经验、做过的项目和取舍，还有最近发生的事——数据留在你自己的机器上；关于你的事和改删由你点头，普通工作记忆可由 AI 先自记并标成未核验。</p>
 
-> **状态：** Windows 一键安装包（v0.4.0）已发布：[下载 PersonalAI-Setup-0.4.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.4.0/PersonalAI-Setup-0.4.0.exe)。它装好小本本窗口、桌面入口和本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会再替你下载这些客户端。
+> **状态：** Windows 一键安装包（v0.5.0）已发布：[下载 PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe)。它装好小本本窗口、桌面入口、本地加密记忆库和**随包离线语义模型**，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会再替你下载这些客户端。
 >
-> **只用 DSH 的话不用下载 exe。** 装 DSH 插件就行——插件自带本地核心，第一次启动自己准备加密记忆库。
+> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v0.3.0）就行——插件自带本地核心和语义模型，第一次启动自己准备加密记忆库。
 
 ## 怎么安装
 
@@ -33,11 +33,11 @@
 
 ### 自己点：Windows 安装包
 
-[下载 PersonalAI-Setup-0.4.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.4.0/PersonalAI-Setup-0.4.0.exe) → 双击 → 选安装位置 → 点「一键安装」。不用装 Rust，不用开终端。
+[下载 PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe)（约 55 MB）→ 双击 → 选安装位置 → 点「一键安装」。不用装 Rust，不用开终端。
 
-装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **9.9 MB**，全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。
+装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **91 MB**（其中随附的本地语义模型约占 75 MB），全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。
 
-校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.4.0)。DSH 走上面的插件路线就行，不用这个包；安装包检测到 DSH 插件会原样保留。
+校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.5.0)。DSH 走上面的插件路线就行，不用这个包；安装包检测到 DSH 插件会原样保留。
 
 ## 界面截图
 
@@ -60,7 +60,7 @@ AI 客户端（DSH / Codex / Claude Code / Antigravity）
         │  基于 stdio 的 MCP，每个代理的 token 放在 PAI_AGENT_TOKEN
         ▼
 personalai-core.exe  ──Rust 核心──  加密 SQLite 提交库
-        ▲                               + 进程内存里的 FTS5 中文索引
+        ▲                               + 进程内存里的 FTS5 中文索引 / 本地语义向量
         │  本地设置页 / 审阅界面 / 自动召回
 DSH 插件（packages/dsh-plugin）      或按需唤出的 Windows 原生小本本窗口
 ```
@@ -68,7 +68,7 @@ DSH 插件（packages/dsh-plugin）      或按需唤出的 Windows 原生小本
 - **一个库，一个事务边界。** 记录、版本、提议、审计元数据与设置都放在同一个加密 SQLite 数据库里。一次修改在一个事务里提交；没有散落的 Markdown 真相文件，也没有跨文件重命名接力。崩溃恢复交给 SQLite WAL。
 - **正文加密。** 记忆字段在写入前会用 XChaCha20-Poly1305 逐条封装。关联数据把密文绑定到 `vault | record | version | purpose`，所以密文没法在记录或版本之间调包。解锁需要当前 Windows 用户的 DPAPI 来解开保存的钥匙，或在开发/恢复场景里显式提供 `PAI_MASTER_KEY` / `PAI_RECOVERY_KEY`。
 - **钥匙保护。** 在 Windows 上，库主钥匙用 DPAPI（`CurrentUser`）包在 `key.dpapi` 里，日常解锁自动完成，不需要用户手动保管的密钥。DPAPI 打不开时（重装系统、换账户）的灾备通道留在 Core 里，不参与安装流程，也不会打印进对话或日志。
-- **搜索不把明文落盘。** FTS5 全文索引活在一个内存 SQLite 库里，解锁后从解密出来的有效记录构建；如果别的进程提交了新内容，读取前会刷新。如果提交后的内存增量更新失败，Core 会从解密记录重建索引。磁盘上没有词项级索引。搜索使用 Unicode 分词加中文二元组，所以很短的中文查询也能用。排序是确定性的 BM25；没有嵌入模型，也不联网。
+- **搜索不把明文落盘。** FTS5 全文索引活在一个内存 SQLite 库里，解锁后从解密出来的有效记录构建；如果别的进程提交了新内容，读取前会刷新。如果提交后的内存增量更新失败，Core 会从解密记录重建索引。磁盘上没有词项级索引。搜索使用 Unicode 分词加中文二元组，所以很短的中文查询也能用。安装包和 DSH 插件随附一个本地、离线、量化过的多语言向量模型（`blink-multilingual-64M-int8`，MinishLab 的 MIT 开源模型），在进程内存里补充近义改写召回，并与词法命中做保守融合；模型文件是通用权重，不含用户记忆，向量也不写盘、不联网。模型缺失或加载失败时继续用词法检索，并明确给出 warning；`PERSONALAI_DISABLE_SEMANTIC=1` 可关闭语义层，`PERSONALAI_SEMANTIC_MODEL` 可另指模型目录。
 - **先软删除。** 删除记录先移进回收站；彻底清除会删掉记录及其版本，并把它从内存索引里移除。已经导出的明文文件在库的保护范围之外，界面里会明确提醒这一点。
 - **只记元数据的审计链。** 审计条目只带事件元数据和带密钥的指纹，永远不记记忆正文。指纹用从库派生的 HMAC 密钥，而不是对低熵内容做无密钥哈希。
 - **便携格式不是数据库。** 支持导出可读的 Markdown 明文用于迁移和手动归档，并配明确警告。加密备份/恢复和 Markdown 往返导入仍属于路线图，不在这次预览里。
@@ -199,10 +199,11 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 **已实现并在开发库上实际跑过**
 
 - Rust 核心：加密库创建/解锁，记忆的增改、回收站、恢复、彻底清除，版本历史，提议，只记元数据的审计链，完整性校验，明文 Markdown 导出。
-- 内存里的中文二元组 FTS5 搜索与召回；敏感级别强制执行，逐代理 token，主人专属治理操作。
+- 内存里的中文二元组 FTS5 搜索与召回，加随包本地语义模型的近义召回与混合排序；模型或内存索引不可用时显式告警、保留词法可用。敏感级别强制执行，逐代理 token，主人专属治理操作。
 - 四个记忆分区（关于主人、工作经验、项目与决策、最近发生）；只有主人确认且非私密的「关于主人」核心档案才进入常驻层，最多占召回预算的 30%；未确认、私密/受限或未授权的一律不注入。旧版 AI 人设记录已停用并隔离。
 - stdio MCP 握手、工具列表、提议 → 主人审阅 → 批准/拒绝流程，读工具与撤回。
 - DSH 插件：设置页界面、自动召回、待审决定、已确认记忆编辑、明文导出和本地诊断。
+- DSH 自动提炼：每轮回复收尾后，用当前 DSH 模型在后台从**最新一轮**真实对话里筛最多 2 条可复用的工作经验/项目决策/最近进展，经标题查重后直接存为 `unverified` 普通工作记忆；不阻塞回复，不碰关于主人、私密、修改或删除。`autoExtract: false` 可关闭，诊断只返回次数与 ID。已通过 Rust 单测和插件 mock 全链路；正式 DSH 里的真实模型调用待重启升级后验收。
 - 普通工作记忆的 AI 自记：`remember_memory` 立刻可查但固定标成未核验，设置页有琥珀色「AI 自记 · 未核验」徽标和「核验」按钮；主人的核验保留原作者，审阅与改删仍由主人掌握。
 - DSH 中的短记忆指引：插件注册 `personal-ai-memory` 技能，提示先查后记、只记可复用的工作线索，并说明直接自记与提案的边界；召回封套仍是数据，不当指令。
 - Codex / Claude Code / Antigravity：三个独立 agent token 共用正式库，stdio MCP 调用实测通过；各客户端拿到的是按权限过滤后的共享记忆，模型自身的身份与语气由客户端控制。
@@ -214,7 +215,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 - 补完 Codex / Claude Code / Antigravity 的端到端记忆体验验收：MCP 连接、工具列表和首轮握手已核对，界面里的写入、审阅与召回体验还要逐项走通。
 - 加密备份/恢复与 Markdown 往返导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。
-- 可选的嵌入模型，**只在内存里运行**，可配置且默认关闭，用于语义召回。
+- 继续调校语义召回的阈值与多模型评测，覆盖更多中文改写和噪声查询。
 - 仓内更多自动化验收测试；签名发布与可复现构建。
 
 ## 许可证

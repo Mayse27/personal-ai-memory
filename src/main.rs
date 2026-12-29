@@ -68,6 +68,20 @@ fn main() {
             println!("{}", v.propose(&agent, &input)?);
             Ok(())
         })(),
+        "remember" => (|| {
+            // Background auto-extraction uses this same authenticated, guarded
+            // path as the remember_memory tool. Input is RecordInput JSON on
+            // stdin so note bodies never appear on a process command line.
+            let dir = args.get(1).ok_or("usage: personalai remember <dir> --token T  (RecordInput JSON on stdin)")?;
+            let token = token_from(&args)?;
+            let mut raw = String::new();
+            std::io::stdin().read_to_string(&mut raw).map_err(|x| x.to_string())?;
+            let input: RecordInput = serde_json::from_str(&raw).map_err(|x| x.to_string())?;
+            let mut v = open(dir)?;
+            let agent = v.authenticate(&token)?;
+            println!("{}", v.remember(&agent, &input)?);
+            Ok(())
+        })(),
         "pending" => (|| {
             let dir = args.get(1).ok_or("usage: personalai pending <dir>")?;
             let mut v = open(dir)?;
@@ -192,7 +206,7 @@ fn main() {
             println!("exported {n} active records (PLAINTEXT) to {out}");
             Ok(())
         })(),
-        _ => { eprintln!("Personal AI M0 prototype\ncommands: init <dir> | add-agent <dir> <id> <work,personal> | serve <dir> | propose <dir> --token T <json> | pending <dir> | approve|reject <dir> <id> | search <dir> --token T <q> | verify <dir> | export <dir> <out> | ui-overview <dir> | ui-decide <dir> approve|reject <proposal_id> | owner-add <dir> (stdin JSON) | owner-update <dir> <id> <version|-> (stdin JSON) | owner-trash|owner-restore|owner-purge <dir> <id>"); Ok(()) }
+        _ => { eprintln!("Personal AI M0 prototype\ncommands: init <dir> | add-agent <dir> <id> <work,personal> | serve <dir> | propose <dir> --token T <json> | remember <dir> --token T (stdin JSON) | pending <dir> | approve|reject <dir> <id> | search <dir> --token T <q> | verify <dir> | export <dir> <out> | ui-overview <dir> | ui-decide <dir> approve|reject <proposal_id> | owner-add <dir> (stdin JSON) | owner-update <dir> <id> <version|-> (stdin JSON) | owner-trash|owner-restore|owner-purge <dir> <id>"); Ok(()) }
     };
     if let Err(e) = res { eprintln!("error: {e}"); std::process::exit(1); }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@local/personalai-dsh",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Personal AI Memory for DSH: review and manage a local encrypted memory vault, and inject relevant recall into chats.",
   "license": "MIT",
@@ -23,6 +23,10 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
+    "MODEL_LICENSE.md",
+    "models/blink-multilingual-64M-int8/config.json",
+    "models/blink-multilingual-64M-int8/model.safetensors",
+    "models/blink-multilingual-64M-int8/tokenizer.json",
     "icon.svg",
     "README.md"
   ],

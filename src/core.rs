@@ -1,6 +1,7 @@
 //! M0 vault core: one encrypted-at-field-level SQLite database is the single
 //! commit point. There is NO plaintext index, WAL, snapshot or audit body on disk.
 use crate::crypto::{self, MasterKey};
+use crate::semantic::SemanticIndex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -115,6 +116,10 @@ pub struct SearchHit {
     pub trust: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
+    /// Cosine similarity from the optional local semantic index. Present only
+    /// when that index actually contributed this hit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub semantic_score: Option<f32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -173,6 +178,9 @@ pub struct Vault {
     /// Together with the incremental updates below this lets a long-lived MCP process
     /// see the owner's CLI approvals without rebuilding the whole in-memory index per call.
     last_data_version: i64,
+    /// Optional local semantic index, derived in memory from the same
+    /// decrypted active records. Never persisted and lazy-loaded.
+    semantic: SemanticIndex,
 }
 
 fn schema() -> &'static str {
@@ -253,7 +261,7 @@ impl Vault {
         e(mem.execute_batch("PRAGMA temp_store=MEMORY; CREATE VIRTUAL TABLE records_fts USING fts5(record_id UNINDEXED, title, body, project, tags, tokenize='unicode61');"))?;
         let recovery = crypto::encode_recovery_key(&key);
         let observed_version = Self::data_version(&conn)?;
-        let mut v = Vault { conn, mem, key, vault_id, dir: dir.to_path_buf(), docs: HashMap::new(), last_data_version: observed_version };
+        let mut v = Vault { conn, mem, key, vault_id, dir: dir.to_path_buf(), docs: HashMap::new(), last_data_version: observed_version, semantic: SemanticIndex::new() };
         v.rebuild_index()?;
         // Keep the version observed BEFORE the rebuild: a commit racing with the rebuild
         // changes the next observed version and triggers one more refresh.
@@ -277,10 +285,16 @@ impl Vault {
         e(mem.execute_batch("PRAGMA temp_store=MEMORY; CREATE VIRTUAL TABLE records_fts USING fts5(record_id UNINDEXED, title, body, project, tags, tokenize='unicode61');"))?;
         // On the first read of this new connection SQLite reports the current version.
         let observed_version = Self::data_version(&conn)?;
-        let mut v = Vault { conn, mem, key: key.clone(), vault_id, dir: dir.to_path_buf(), docs: HashMap::new(), last_data_version: observed_version };
+        let mut v = Vault { conn, mem, key: key.clone(), vault_id, dir: dir.to_path_buf(), docs: HashMap::new(), last_data_version: observed_version, semantic: SemanticIndex::new() };
         v.rebuild_index()?;
         v.last_data_version = observed_version;
         Ok(v)
+    }
+
+    /// Explicit semantic-model directory for tests or a custom installation.
+    /// `None` keeps this vault lexical-only without affecting other processes.
+    pub fn set_semantic_model_dir(&mut self, dir: Option<PathBuf>) {
+        self.semantic.set_dir(dir);
     }
 
     fn seal_blob(&self, object_id: &str, version: u64, purpose: &str, plain: &[u8]) -> Result<Vec<u8>, String> {
@@ -854,7 +868,7 @@ impl Vault {
         if q.is_empty() { return Ok(SearchResult { query: q.into(), engine: "none".into(), hits: vec![], warning: None }); }
         let limit = limit.clamp(1, 50);
         let qlower = q.to_lowercase();
-        let (mut ids, engine, warning): (Vec<String>, String, Option<String>) = if q.chars().count() >= 3 {
+        let (lex_ids, lex_engine, lex_warning): (Vec<String>, String, Option<String>) = if q.chars().count() >= 3 {
             // CJK has no spaces: index overlapping bigrams and query the same bigram chain
             // as an FTS5 phrase. Latin/digit runs stay normal word tokens.
             let phrase = format!("\"{}\"", fts_preprocess(q));
@@ -869,15 +883,80 @@ impl Vault {
         } else {
             (self.docs.values().filter(|d| matches_text(d, &qlower)).map(|d| d.id.clone()).collect(), "memory-substring".into(), Some("query shorter than 3 characters; using memory substring search".into()))
         };
-        let mut hits = Vec::new();
-        for id in ids.drain(..) {
-            if let Some(d) = self.docs.get(&id) {
-                if let Some(c) = category { if d.category != c { continue; } }
-                if !Self::can_read(agent, &d.sensitivity) { continue; }
-                hits.push(hit(d, q));
-                if hits.len() >= limit { break; }
+        // Lexical candidates always survive. Their rank decays gently so a
+        // strong semantic match can rise, while an exact lexical hit stays
+        // ahead of a merely adjacent embedding result.
+        let mut lexical_rank: HashMap<String, usize> = HashMap::new();
+        let mut fused: HashMap<String, f32> = HashMap::new();
+        let mut lexical_ok = 0usize;
+        for id in &lex_ids {
+            let Some(d) = self.docs.get(id) else { continue };
+            if let Some(c) = category { if d.category != c { continue; } }
+            if !Self::can_read(agent, &d.sensitivity) { continue; }
+            lexical_rank.entry(id.clone()).or_insert(lexical_ok);
+            let score = (0.65 - lexical_ok as f32 * 0.006).max(0.38);
+            fused.entry(id.clone()).or_insert(score);
+            lexical_ok += 1;
+        }
+
+        // Local semantic candidates are additive and optional. A missing or
+        // broken model is surfaced in `warning`; lexical results still work.
+        let mut semantic: HashMap<String, f32> = HashMap::new();
+        let mut semantic_warning: Option<String> = None;
+        let mut semantic_used = false;
+        if q.chars().count() >= 2 {
+            match self.semantic.similarities(q, &self.docs) {
+                Ok(scored) => {
+                    semantic_used = true;
+                    let mut accepted = 0usize;
+                    for (id, score) in scored {
+                        if score < 0.18 { break; }
+                        if accepted >= limit.saturating_mul(4).max(24) { break; }
+                        let Some(d) = self.docs.get(&id) else { continue };
+                        if let Some(c) = category { if d.category != c { continue; } }
+                        if !Self::can_read(agent, &d.sensitivity) { continue; }
+                        semantic.insert(id.clone(), score);
+                        // 0.55 * cosine keeps semantic-only entries below a
+                        // solid lexical hit, but lets a very relevant memory
+                        // outrank a weak substring match.
+                        *fused.entry(id).or_insert(0.0) += 0.55 * score;
+                        accepted += 1;
+                    }
+                }
+                Err(error) => semantic_warning = Some(error),
             }
         }
+
+        let mut ranked: Vec<(String, f32)> = fused.into_iter().collect();
+        ranked.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| lexical_rank.get(&a.0).copied().unwrap_or(usize::MAX).cmp(&lexical_rank.get(&b.0).copied().unwrap_or(usize::MAX)))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        let mut hits = Vec::new();
+        for (id, _) in ranked.into_iter().take(limit) {
+            let Some(d) = self.docs.get(&id) else { continue };
+            let mut h = hit(d, q);
+            if let Some(score) = semantic.get(&id) {
+                h.semantic_score = Some((*score * 1000.0).round() / 1000.0);
+                h.engine = Some(if lexical_rank.contains_key(&id) { "lexical+semantic".into() } else { "semantic".into() });
+            } else {
+                h.engine = Some("lexical".into());
+            }
+            hits.push(h);
+        }
+        let engine = if semantic_used && !semantic.is_empty() {
+            format!("hybrid:{lex_engine}+local-semantic")
+        } else {
+            lex_engine
+        };
+        let warning = match (lex_warning, semantic_warning) {
+            (Some(a), Some(b)) => Some(format!("{a}；{b}")),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
         Ok(SearchResult { query: q.into(), engine, hits, warning })
     }
 
@@ -966,8 +1045,9 @@ impl Vault {
     /// Build a budgeted, injection-ready long-term memory pack for one genuine
     /// user query. Two layers share the budget:
     ///   * CORE: owner-confirmed `about_owner` records, strictly <= 30% budget;
-    ///   * RELEVANT: FTS5 BM25 hits (in-memory CJK-bigram index) over readable
-    ///     active records, with substring fallback for one/two-character queries.
+    ///   * RELEVANT: FTS5 BM25 hits (in-memory CJK-bigram index) plus optional
+    ///     conservative local-semantic neighbours over readable active records,
+    ///     with substring fallback for short queries.
     /// Only sensitivities granted to `agent` are decrypted into the envelope.
     pub fn recall(&mut self, agent: &Agent, query: &str, budget: usize, project: Option<&str>, category: Option<&str>) -> Result<RecallResult, String> {
         self.refresh_if_stale()?;
@@ -1018,6 +1098,48 @@ impl Vault {
                 used_substring = true;
                 if engine == "sqlite-fts5-bm25-in-memory" { engine.push_str("+substring-fallback"); }
                 else { engine = "memory-substring".into(); }
+            }
+        }
+        // Local semantic neighbours supplement lexical recall only at a
+        // conservative similarity. This catches paraphrases such as
+        // "保护重要资料避免丢失" → backup habit without flooding casual chat.
+        let mut semantic_added = 0usize;
+        if qlen >= 2 {
+            match self.semantic.similarities(q, &self.docs) {
+                Ok(scored) => {
+                    let mut seen: HashSet<String> = fts_ids.iter().cloned().collect();
+                    let mut picked: Vec<String> = Vec::new();
+                    for (id, score) in scored {
+                        if score < 0.25 || picked.len() >= 2 { break; }
+                        let Some(d) = self.docs.get(&id) else { continue };
+                        if !Self::can_read(agent, &d.sensitivity) { continue; }
+                        if let Some(c) = category { if d.category != c { continue; } }
+                        if let Some(p) = project {
+                            if !d.project.is_empty()
+                                && !d.project.eq_ignore_ascii_case(p)
+                                && !d.project.eq_ignore_ascii_case(p.trim())
+                            {
+                                continue;
+                            }
+                        }
+                        // Highest confidence first; `.rev()` below keeps that order.
+                        if score >= 0.255 && seen.insert(id.clone()) {
+                            picked.push(id);
+                        }
+                    }
+                    for id in picked.into_iter().rev() {
+                        fts_ids.insert(0, id);
+                        semantic_added += 1;
+                    }
+                    if semantic_added > 0 {
+                        if engine == "none" { engine = "local-semantic".into(); }
+                        else { engine.push_str("+local-semantic"); }
+                    }
+                }
+                Err(error) => match &mut warning {
+                    Some(existing) => { existing.push('；'); existing.push_str(&error); }
+                    None => warning = Some(error),
+                },
             }
         }
 
@@ -1217,7 +1339,8 @@ impl Vault {
         };
         for (id, blob) in &props { self.open_blob(id, 1, "proposal", blob)?; }
         let indexed = self.rebuild_index()?;
-        Ok(serde_json::json!({"ok":true,"audit_entries":n,"records":recs.len(),"versions":vers.len(),"proposals":props.len(),"index_docs":indexed,"engine":"rusqlite bundled SQLite + in-memory FTS5 CJK bigram"}))
+        let semantic = self.semantic.status_json(&self.docs);
+        Ok(serde_json::json!({"ok":true,"audit_entries":n,"records":recs.len(),"versions":vers.len(),"proposals":props.len(),"index_docs":indexed,"engine":"rusqlite bundled SQLite + in-memory FTS5 CJK bigram + optional local semantic vectors","semantic":semantic}))
     }
 }
 
@@ -1317,7 +1440,7 @@ fn hit(d: &MemoryRecord, q: &str) -> SearchHit {
     let snippet_src = if d.body.to_lowercase().contains(&q.to_lowercase()) { &d.body } else { &d.body };
     let mut s: String = snippet_src.chars().take(160).collect();
     if snippet_src.chars().count() > 160 { s.push('…'); }
-    SearchHit { id: d.id.clone(), title: d.title.clone(), snippet: s, sensitivity: d.sensitivity.clone(), project: d.project.clone(), category: d.category.clone(), version: d.version, trust: d.trust.clone(), engine: None }
+    SearchHit { id: d.id.clone(), title: d.title.clone(), snippet: s, sensitivity: d.sensitivity.clone(), project: d.project.clone(), category: d.category.clone(), version: d.version, trust: d.trust.clone(), engine: None, semantic_score: None }
 }
 
 #[cfg(test)]
@@ -1526,5 +1649,40 @@ mod tests {
             "category":"recent_happenings","title":"t","body":"b","trust":"user_confirmed"
         }));
         assert!(forged.is_err());
+    }
+
+    #[test]
+    fn local_semantic_search_adds_paraphrase_and_explicitly_warns_without_model() {
+        let (mut v, agent, _dir) = fresh_vault("semantic_hybrid");
+        let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/model/blink-multilingual-64M-int8");
+        assert!(model.is_dir(), "semantic fixture model missing at {}", model.display());
+        v.set_semantic_model_dir(Some(model));
+        v.owner_add(&owner_record("recent_happenings", "备份习惯", "数据库备份要加密后放到离线磁盘，不要留在公开云盘。", "work")).unwrap();
+        v.owner_add(&owner_record("recent_happenings", "天气随想", "今天天气很好，适合去海边。", "work")).unwrap();
+        v.owner_add(&owner_record("project_decision", "项目架构", "Personal AI Memory 是 Rust 写的本地加密长期记忆库，用 SQLite 存储，通过 MCP 给 AI 使用。", "work")).unwrap();
+
+        // No shared words with "备份": this hit must come from the local vector index.
+        let result = v.search(&agent, "怎么保护重要资料避免丢失", 5).unwrap();
+        assert_eq!(result.hits.first().map(|h| h.title.as_str()), Some("备份习惯"), "{:?}", result.hits.iter().map(|h| (&h.title, h.semantic_score)).collect::<Vec<_>>());
+        assert!(result.hits[0].semantic_score.is_some());
+        assert!(result.engine.contains("local-semantic"), "engine={}", result.engine);
+        let recalled = v.recall(&agent, "怎么保护重要资料避免丢失", 4000, None, None).unwrap();
+        assert!(recalled.text.contains("数据库备份要加密"), "recall={}", recalled.text);
+        assert!(recalled.engine.contains("local-semantic"), "engine={}", recalled.engine);
+        let verified = v.verify().unwrap();
+        assert_eq!(verified["semantic"]["available"], true);
+        assert!(verified["semantic"]["indexed_vectors"].as_u64().unwrap() >= 3);
+
+        // Explicitly disabling the optional model keeps lexical search working
+        // and never hides the degraded mode.
+        v.set_semantic_model_dir(None);
+        let text_only = v.search(&agent, "天气随想", 5).unwrap();
+        assert_eq!(text_only.hits.first().map(|h| h.title.as_str()), Some("天气随想"));
+        assert!(text_only.hits[0].semantic_score.is_none());
+        assert!(text_only.warning.as_deref().unwrap_or("").contains("仅使用词法检索"));
+        let textual_recall = v.recall(&agent, "天气随想", 4000, None, None).unwrap();
+        assert!(textual_recall.text.contains("适合去海边"));
+        assert!(textual_recall.warning.as_deref().unwrap_or("").contains("仅使用词法检索"));
     }
 }

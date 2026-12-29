@@ -9,9 +9,9 @@
 <p align="center"><strong>Local-first encrypted long-term memory for AI clients.</strong><br>
 Your profile, reusable work experience, projects and the trade-offs behind them, and recent events — kept on your machine and shared only when you approve.</p>
 
-> **Status:** Windows installer **v0.4.0** is available: [download PersonalAI-Setup-0.4.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.4.0/PersonalAI-Setup-0.4.0.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients.
+> **Status:** Windows installer **v0.5.0** is available: [download PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe). It installs the notebook, desktop shortcut, encrypted local vault and the **bundled offline semantic model**, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients.
 >
-> **Using DSH only? You do not need the exe.** Install the DSH plugin: it carries its own local core and prepares the encrypted vault on first start.
+> **Using DSH only? You do not need the exe.** Install the DSH plugin (v0.3.0): it carries its own local core and semantic model and prepares the encrypted vault on first start.
 
 ## How to install
 
@@ -29,11 +29,11 @@ Read the "怎么安装" section and docs/安装指南.md in https://github.com/M
 
 ### Do it yourself: Windows installer
 
-[Download PersonalAI-Setup-0.4.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.4.0/PersonalAI-Setup-0.4.0.exe) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
+[Download PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe) (about 55 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
 
-It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **9.9 MB** in the chosen folder (default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts — back up the vault inside first.
+It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **91 MB** in the chosen folder (including roughly 75 MB for the bundled local semantic model; default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts — back up the vault inside first.
 
-Checksums are on the [v0.4.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.4.0). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
+Checksums are on the [v0.5.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.5.0). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
 
 ## Screenshots
 
@@ -56,7 +56,7 @@ AI client (DSH / Codex / Claude Code / Antigravity)
         │  MCP over stdio, per-agent token in PAI_AGENT_TOKEN
         ▼
 personalai-core.exe  ──Rust core──  encrypted SQLite commit store
-        ▲                               + in-memory FTS5 CJK index
+        ▲                               + in-memory FTS5 CJK index / local semantic vectors
         │  local settings / review UI / auto recall
 DSH plugin (packages/dsh-plugin)      or the on-demand native Windows notebook window
 ```
@@ -64,7 +64,7 @@ DSH plugin (packages/dsh-plugin)      or the on-demand native Windows notebook w
 - **One store, one transaction boundary.** Records, versions, proposals, audit metadata, and settings live in the same encrypted SQLite database. A change commits in a single transaction; there are no scattered Markdown truth files or cross-file rename dances. SQLite WAL handles crash recovery.
 - **Content encryption.** Memory fields are sealed with XChaCha20-Poly1305 before being written. Associated data binds ciphertext to `vault | record | version | purpose`, so ciphertext cannot be swapped between records or versions. Requires the current Windows DPAPI user context to unwrap the stored key, or an explicitly supplied `PAI_MASTER_KEY` / `PAI_RECOVERY_KEY` for development and recovery.
 - **Key protection.** On Windows the vault master key is wrapped with DPAPI (`CurrentUser`) in `key.dpapi`, so daily unlocking is automatic and needs no key from the user. A disaster-recovery channel for when DPAPI cannot open `key.dpapi` stays in the core; it is not part of installation and is never printed into chat or logs.
-- **Search without plaintext spill.** The FTS5 full-text index lives in an in-memory SQLite database built from decrypted active records after unlock, and refreshed before reads when another process committed to the vault. If the incremental in-memory update fails after a commit, Core rebuilds the index from the decrypted records. No term-level index is written to disk. Search uses Unicode tokenization plus CJK bigrams so short Chinese queries work. Ranking is deterministic BM25; there are no embeddings or network calls.
+- **Search without plaintext spill.** The FTS5 full-text index lives in an in-memory SQLite database built from decrypted active records after unlock, and refreshed before reads when another process committed to the vault. If the incremental in-memory update fails after a commit, Core rebuilds the index from the decrypted records. No term-level index is written to disk. Search uses Unicode tokenization plus CJK bigrams so short Chinese queries work. The installer and DSH plugin ship a local, offline, quantized multilingual embedding model (`blink-multilingual-64M-int8`, MinishLab's MIT-licensed open model) that adds paraphrase recall from in-process memory and fuses it conservatively with lexical ranks; the weights contain no user memories, and vectors are never written to disk or sent over the network. If the model is missing or cannot load, lexical search remains available with an explicit warning. `PERSONALAI_DISABLE_SEMANTIC=1` turns the semantic layer off; `PERSONALAI_SEMANTIC_MODEL` points to another model directory.
 - **Soft delete first.** Deleting a record moves it to the recycle bin; purging removes the record and its versions, and drops it from the in-memory index. Existing plaintext exports are outside the vault's reach and are called out in the UI.
 - **Metadata-only audit trail.** Audit entries carry event metadata and keyed fingerprints, never memory text. Fingerprints use a vault-derived HMAC key rather than an unkeyed hash of low-entropy content.
 - **Portable formats are not the database.** Plaintext Markdown export exists for portability and manual archiving, with a clear warning. Encrypted backup/restore and Markdown round-trip import remain roadmap items and are not part of this preview.
@@ -195,10 +195,11 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 **Implemented and exercised on a development vault**
 
 - Rust core: encrypted vault create/unlock, record add/edit/trash/restore/purge, version history, proposals, metadata-only audit chain, verification, and plaintext Markdown export.
-- Memory recall/search with CJK bigram FTS5 in memory; sensitivity enforcement, per-agent tokens, owner-only governance.
+- In-memory CJK bigram FTS5 recall/search plus the bundled local semantic model for paraphrase recall and hybrid ranking; explicit warnings with lexical fallback if the model or in-memory index is unavailable. Sensitivity enforcement, per-agent tokens, owner-only governance.
 - Four memory categories: about the owner, work experience, projects and decisions, and recent happenings. Only confirmed, non-private owner-profile records enter the resident core layer, capped at 30% of the recall budget. Unconfirmed, private / restricted, or ungranted records are never injected. Legacy AI-persona records are retired and quarantined.
 - Stdio MCP handshake, tool listing, propose → owner review → approve/reject flow, read tools, withdraw.
 - DSH plugin: settings notebook UI, automatic recall, pending review decisions, confirmed-memory editor, plaintext export, and local diagnostics.
+- DSH auto-distillation: after each reply finishes, the current DSH model runs in the background over only the latest genuine exchange, keeps at most 2 reusable work-experience / project-decision / recent-happening notes, checks title duplicates, and stores them directly as `unverified` ordinary work memories. It never blocks the reply and never touches owner-profile, private, edit, or delete operations. `autoExtract: false` turns it off; diagnostics count runs and returned IDs only. Rust unit tests and a full plugin mock pass; the live model call inside the restarted DSH still needs acceptance.
 - Direct AI work-memory notes: `remember_memory` is immediately searchable but stays `unverified`; the settings page shows an amber "AI 自记 · 未核验" badge and a **核验** button. Owner verification preserves the original AI author.
 - Native Windows notebook window (`src/bin/personalai_notebook.rs`, separate from the core quick-start): run from the repo root with `cargo run --release --bin personalai-notebook -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` (it needs the bundled `assets/` icons). Its five notebooks were manually checked against the production vault: **Pending review** (before/after diff with approve/reject), and **About you / Work experience / Projects & decisions / Recent happenings** (record text, tags, local dates, and trust badges). It is a native read-and-review surface; editing stays in the settings page or CLI. The window is on demand: the owner can ask an AI to call the `open_notebook` MCP tool (which brings an existing window to the front), or launch it directly. There is no tray residency; **closing the window exits it and clears the in-memory plaintext index**. The four confirmed notebooks have a search box at the top: it filters the current notebook as you type across title, body, project name and tags. Space-separated terms must all match (AND); Latin text is case-insensitive. The count shows "找到 N / 总数 条" (matches / total); both panes show empty states when nothing matches, and clicking `×` or switching notebooks clears the query. Filtering runs only over decrypted records in memory and adds no on-disk index. This tray-free, search-enabled revision compiles, passes unit tests, and was exercised against the production vault: closing the window exits the process, and typing `备份` in About you returns `2 / 17`.
 
@@ -208,7 +209,7 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and Markdown round-trip import.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.
-- Optional embeddings **in memory only**, configurable and off by default, for semantic recall.
+- Further semantic-recall threshold tuning and multilingual evaluation.
 - More automated acceptance tests in the repository; signed releases and reproducible builds.
 
 ## License
