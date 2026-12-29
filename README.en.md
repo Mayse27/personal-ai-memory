@@ -41,7 +41,7 @@ Checksums are on the [v1.0.0 Release page](https://github.com/Mayse27/personal-a
 
 ## Screenshots
 
-The first four images are real headless-browser captures of the published plugin frontend and host route talking to the Rust core, using a disposable **synthetic demo vault** (`演示库 · 合成数据`). No personal vault data is shown.
+All five screenshots are real headless-browser captures of the published plugin frontend and host route talking to the Rust core, using a disposable **synthetic demo vault** (`演示库 · 合成数据`). No personal vault data is shown.
 
 | Awaiting your review | Remembered memories | Data & export |
 |---|---|---|
@@ -49,9 +49,9 @@ The first four images are real headless-browser captures of the published plugin
 
 The explicit plaintext-export confirmation dialog is in [`docs/screenshots/04-export-confirm.png`](docs/screenshots/04-export-confirm.png).
 
-In a DSH conversation, a proposed `about_owner` memory appears directly as an inline confirmation card. Nothing is written to confirmed memory until you click **同意记下**. This is a real demo capture:
+In DSH, a proposed `about_owner` memory appears directly as an inline confirmation card. Nothing is written to confirmed memory until you click **同意记下**. The **Settings & switches** page gives you the offline semantic model, automatic note extraction and the in-chat pending reminder: all three are off by default, can be enabled when wanted, and changes take effect immediately and stay on this machine.
 
-<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="Inline Personal AI Notebook confirmation card in a DSH conversation" width="880">
+<img src="docs/screenshots/05-settings.png" alt="Personal AI Notebook Settings & switches page: offline semantic recall, automatic note extraction and in-chat pending reminders" width="880">
 
 ## How it works
 
