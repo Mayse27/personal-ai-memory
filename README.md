@@ -41,13 +41,17 @@
 
 ## 界面截图
 
-下面是用无头浏览器真实渲染仓库内插件前端与宿主路由、连接 Rust Core 得到的画面，使用的是可丢弃的**合成演示库**（`演示库 · 合成数据`）。没有展示任何个人真实库的数据。
+下面四张是用无头浏览器真实渲染仓库内插件前端与宿主路由、连接 Rust Core 得到的画面，使用的是可丢弃的**合成演示库**（`演示库 · 合成数据`）。没有展示任何个人真实库的数据。
 
 | 待你确认 | 已记住 | 数据与导出 |
 |---|---|---|
 | ![Personal AI Memory 的待审记忆卡片](docs/screenshots/01-pending.png) | ![Personal AI Memory 中已确认的记忆](docs/screenshots/02-records.png) | ![Personal AI Memory 的数据与导出页面](docs/screenshots/03-data.png) |
 
 明文导出的二次确认弹窗见 [`docs/screenshots/04-export-confirm.png`](docs/screenshots/04-export-confirm.png)。
+
+在 DSH 对话里，AI 提交的「关于主人」提议会直接以内嵌确认卡出现；点「同意记下」之前，不会写进已确认记忆。下面是实际演示画面：
+
+<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="DSH 对话中的 Personal AI Memory 内嵌确认卡" width="880">
 
 ## 工作方式
 

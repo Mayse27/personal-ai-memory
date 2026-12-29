@@ -37,13 +37,17 @@ Checksums are on the [v0.4.0 Release page](https://github.com/Mayse27/personal-a
 
 ## Screenshots
 
-Real headless-browser captures of the published plugin frontend and host route talking to the Rust core, using a disposable **synthetic demo vault** (`演示库 · 合成数据`). No personal vault data is shown.
+The first four images are real headless-browser captures of the published plugin frontend and host route talking to the Rust core, using a disposable **synthetic demo vault** (`演示库 · 合成数据`). No personal vault data is shown.
 
 | Awaiting your review | Remembered memories | Data & export |
 |---|---|---|
 | ![Pending review cards in Personal AI Memory](docs/screenshots/01-pending.png) | ![Confirmed memories in Personal AI Memory](docs/screenshots/02-records.png) | ![Data and export settings in Personal AI Memory](docs/screenshots/03-data.png) |
 
 The explicit plaintext-export confirmation dialog is in [`docs/screenshots/04-export-confirm.png`](docs/screenshots/04-export-confirm.png).
+
+In a DSH conversation, a proposed `about_owner` memory appears directly as an inline confirmation card. Nothing is written to confirmed memory until you click **同意记下**. This is a real demo capture:
+
+<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="Inline Personal AI Memory confirmation card in a DSH conversation" width="880">
 
 ## How it works
 

@@ -449,6 +449,346 @@ window.__ModuleLoader__.load({
   .pai-stat:hover { transform: none; }
 }
 
+/* ── Celestial Atelier · settings page ─────────────────────────────
+   The notebook is a quiet place at night: deep indigo paper, moonlit
+   type, tiny rose stars. Inline confirmation cards keep their compact
+   DSH-native look; this layer is only for the full settings page. */
+.pai-root:not(.pai-inline-root) {
+  --pai-blue: #6658d9;
+  --pai-violet: #8371e9;
+  --pai-layer: #fcfbff;
+  --pai-layer2: #f4f2fb;
+  --pai-border: rgba(92, 78, 178, .14);
+  --pai-border2: rgba(92, 78, 178, .24);
+  --pai-text: #171a38;
+  --pai-text2: #555b7d;
+  --pai-text3: #888aa7;
+  max-width: 986px;
+  padding: 6px 2px 34px;
+}
+.pai-root:not(.pai-inline-root) .pai-hero {
+  padding: 28px 30px 53px;
+  border-radius: 26px;
+  border: 1px solid rgba(190, 176, 255, .23);
+  color: #fff;
+  background:
+    radial-gradient(420px 230px at 92% -6%, rgba(255, 139, 194, .24), transparent 72%),
+    radial-gradient(430px 240px at 2% 118%, rgba(74, 174, 255, .19), transparent 72%),
+    linear-gradient(118deg, #0d1231 0%, #171640 38%, #2b2168 73%, #3a2875 100%);
+  box-shadow:
+    0 34px 64px -40px rgba(20, 14, 76, .9),
+    0 5px 18px -12px rgba(30, 24, 97, .42),
+    inset 0 1px 0 rgba(255, 255, 255, .16);
+}
+.pai-root:not(.pai-inline-root) .pai-hero::before {
+  background:
+    radial-gradient(circle at 47% 23%, rgba(255, 255, 255, .85) 0 1.1px, transparent 1.9px),
+    radial-gradient(circle at 56% 39%, rgba(191, 204, 255, .7) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 64% 17%, rgba(255, 255, 255, .55) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 73% 29%, rgba(255, 207, 232, .75) 0 1.2px, transparent 2px),
+    radial-gradient(circle at 82% 11%, rgba(255, 255, 255, .65) 0 1.5px, transparent 2.3px),
+    radial-gradient(circle at 89% 65%, rgba(186, 206, 255, .55) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 43% 77%, rgba(255, 255, 255, .42) 0 1px, transparent 1.8px),
+    radial-gradient(420px 220px at 5% 0%, rgba(110, 91, 237, .23), transparent 72%),
+    radial-gradient(460px 230px at 100% 100%, rgba(255, 136, 190, .14), transparent 74%);
+}
+.pai-root:not(.pai-inline-root) .pai-hero::after {
+  width: 470px; height: 174px; right: -105px; top: 38px; bottom: auto; border-radius: 50%;
+  border: 1px solid rgba(220, 210, 255, .22);
+  box-shadow:
+    0 0 0 26px rgba(186, 169, 255, .055),
+    0 0 0 60px rgba(186, 169, 255, .028),
+    inset 0 0 44px rgba(191, 174, 255, .06);
+  transform: rotate(-22deg);
+}
+.pai-root:not(.pai-inline-root) .pai-hero-main { gap: 18px; align-items: flex-start; }
+.pai-root:not(.pai-inline-root) .pai-logo {
+  width: 66px; height: 66px; flex-basis: 66px; border-radius: 21px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, .24),
+    0 20px 34px -16px rgba(2, 4, 27, .85),
+    0 0 34px rgba(149, 131, 255, .28);
+}
+.pai-root:not(.pai-inline-root) .pai-hero-copy { padding-top: 1px; }
+.pai-root:not(.pai-inline-root) .pai-eyebrow {
+  margin-bottom: 6px; color: #c9c0ff; opacity: 1; font-size: 10.8px; letter-spacing: .17em;
+}
+.pai-root:not(.pai-inline-root) .pai-title {
+  color: #fff; font-size: 29px; font-weight: 780; line-height: 1.18; letter-spacing: -.022em;
+  text-shadow: 0 2px 20px rgba(14, 10, 55, .3);
+}
+.pai-root:not(.pai-inline-root) .pai-subtitle {
+  max-width: 545px; margin-top: 8px; color: rgba(230, 229, 255, .78); font-size: 13.6px; line-height: 1.68;
+}
+.pai-root:not(.pai-inline-root) .pai-hero-side { gap: 10px; padding-top: 2px; }
+.pai-root:not(.pai-inline-root) .pai-pill {
+  height: 29px; padding: 0 12px; font-size: 11.6px; letter-spacing: .01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 7px 16px -12px rgba(0, 0, 30, .8);
+}
+.pai-root:not(.pai-inline-root) .pai-pill-blue { color: #d6d0ff; background: rgba(150, 133, 255, .16); border-color: rgba(181, 166, 255, .26); }
+.pai-root:not(.pai-inline-root) .pai-pill-ok { color: #9ce9d4; background: rgba(54, 208, 174, .12); border-color: rgba(96, 225, 194, .21); }
+.pai-root:not(.pai-inline-root) .pai-pill-demo { color: #ffe1a4; background: rgba(255, 195, 99, .13); border-color: rgba(255, 210, 127, .22); }
+.pai-root:not(.pai-inline-root) .pai-hero-meta { color: rgba(209, 208, 240, .58); font-size: 11.4px; }
+.pai-root:not(.pai-inline-root) .pai-stats {
+  position: relative; z-index: 2; margin: -25px 22px 0; gap: 11px;
+}
+.pai-root:not(.pai-inline-root) .pai-stat {
+  min-height: 76px; padding: 14px 15px; gap: 11px; border-radius: 18px;
+  border: 1px solid rgba(108, 94, 191, .13);
+  background: color-mix(in srgb, var(--pai-layer) 96%, transparent);
+  box-shadow:
+    0 20px 36px -25px rgba(25, 19, 85, .5),
+    0 2px 5px -1px rgba(29, 23, 82, .05),
+    inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+.pai-root:not(.pai-inline-root) .pai-stat:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 24px 38px -24px rgba(25, 19, 85, .55), 0 3px 7px -1px rgba(29, 23, 82, .06);
+}
+.pai-root:not(.pai-inline-root) .pai-stat-warm {
+  border-color: rgba(218, 153, 72, .25);
+  background: linear-gradient(133deg, #fff8ed 0%, #fffdfb 57%, #f9f6ff 100%);
+}
+.pai-root:not(.pai-inline-root) .pai-stat-icon {
+  width: 41px; height: 41px; flex-basis: 41px; border-radius: 13px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .72);
+}
+.pai-root:not(.pai-inline-root) .pai-stat-icon.pai-bg-amber { color: #b5711e; background: linear-gradient(140deg, #ffefd7, #ffe4be); }
+.pai-root:not(.pai-inline-root) .pai-stat-icon.pai-bg-green { color: #138a72; background: linear-gradient(140deg, #e1f8ef, #cff1e5); }
+.pai-root:not(.pai-inline-root) .pai-stat-icon.pai-bg-rose { color: #b34a67; background: linear-gradient(140deg, #ffe8ee, #ffdae4); }
+.pai-root:not(.pai-inline-root) .pai-stat-icon.pai-bg-violet { color: #6953d3; background: linear-gradient(140deg, #eeeaff, #e2dcff); }
+.pai-root:not(.pai-inline-root) .pai-stat-num { font-size: 24px; font-weight: 780; letter-spacing: -.035em; color: #141c3a; }
+.pai-root:not(.pai-inline-root) .pai-stat-label { margin-top: 2px; color: #6e7495; font-size: 12px; letter-spacing: .01em; }
+.pai-root:not(.pai-inline-root) .pai-toolbar {
+  margin-top: 19px; padding: 6px 7px; gap: 14px; border: 1px solid rgba(102, 88, 191, .12); border-radius: 16px;
+  background: color-mix(in srgb, var(--pai-layer) 90%, #efecff);
+  box-shadow: 0 14px 32px -29px rgba(24, 18, 80, .46), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+.pai-root:not(.pai-inline-root) .pai-tabs { gap: 3px; padding: 0; }
+.pai-root:not(.pai-inline-root) .pai-tab {
+  height: 37px; padding: 0 13px; margin: 0; border: 0; border-radius: 11px;
+  color: #666b8c; font-size: 13.3px; font-weight: 680; transition: color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.pai-root:not(.pai-inline-root) .pai-tab:hover { color: #262c54; background: rgba(109, 94, 205, .07); }
+.pai-root:not(.pai-inline-root) .pai-tab-active,
+.pai-root:not(.pai-inline-root) .pai-tab-active:hover {
+  color: #fff; background: linear-gradient(135deg, #7b6ce8, #5d50c9);
+  box-shadow: 0 10px 19px -12px rgba(73, 55, 183, .86), inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+.pai-root:not(.pai-inline-root) .pai-tab-count {
+  min-width: 21px; height: 20px; border-radius: 7px; color: #6d6c97; background: rgba(103, 90, 194, .09);
+  font-size: 10.8px; font-weight: 740;
+}
+.pai-root:not(.pai-inline-root) .pai-tab-amber { color: #a16b2e; background: rgba(236, 170, 82, .12); }
+.pai-root:not(.pai-inline-root) .pai-tab-active .pai-tab-count { color: #fff; background: rgba(255, 255, 255, .2); }
+.pai-root:not(.pai-inline-root) .pai-tab-amber .pai-tab-count { color: #a36521; background: rgba(232, 156, 54, .18); }
+.pai-root:not(.pai-inline-root) .pai-tab-amber.pai-tab-active .pai-tab-count { color: #fff; background: rgba(255, 255, 255, .22); }
+.pai-root:not(.pai-inline-root) .pai-toolbar-actions { gap: 6px; }
+.pai-root:not(.pai-inline-root) .pai-btn {
+  height: 37px; padding: 0 15px; border-radius: 11px; font-size: 12.8px; font-weight: 690; letter-spacing: .005em;
+}
+.pai-root:not(.pai-inline-root) .pai-btn-primary {
+  color: #fff; border-color: rgba(94, 76, 223, .24);
+  background: linear-gradient(135deg, #7768e7, #5c4fc9);
+  box-shadow: 0 11px 20px -12px rgba(75, 57, 192, .82), inset 0 1px 0 rgba(255, 255, 255, .24);
+}
+.pai-root:not(.pai-inline-root) .pai-btn-primary:hover:not(:disabled) { filter: brightness(1.05); box-shadow: 0 13px 23px -12px rgba(75, 57, 192, .88), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.pai-root:not(.pai-inline-root) .pai-refresh { height: 35px; padding: 0 10px; margin: 0; border-radius: 10px; color: #73789a; font-size: 12px; }
+.pai-root:not(.pai-inline-root) .pai-refresh:hover:not(:disabled) { color: #333961; background: color-mix(in srgb, var(--pai-layer) 80%, #ebe8ff); }
+.pai-root:not(.pai-inline-root) .pai-pane { padding-top: 19px; }
+.pai-root:not(.pai-inline-root) .pai-pane-intro {
+  display: flex; align-items: center; gap: 12px; margin: 0 2px 16px; padding: 1px 1px;
+}
+.pai-root:not(.pai-inline-root) .pai-pane-intro-mark {
+  display: grid; place-items: center; flex: 0 0 41px; width: 41px; height: 41px; border-radius: 13px;
+  color: #6556d1; background: linear-gradient(140deg, #eeeaff, #e3ddff);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 9px 18px -15px rgba(63, 44, 168, .65);
+}
+.pai-root:not(.pai-inline-root) .pai-pane-intro-title { color: #1a1e42; font-size: 18px; font-weight: 760; line-height: 1.35; letter-spacing: -.018em; }
+.pai-root:not(.pai-inline-root) .pai-pane-intro-desc { margin-top: 3px; color: #777b9b; font-size: 12.7px; line-height: 1.55; }
+.pai-root:not(.pai-inline-root) .pai-pending-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start;
+}
+.pai-root:not(.pai-inline-root) .pai-pending-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pai-root:not(.pai-inline-root) .pai-pending-grid .pai-card { width: 100%; min-width: 0; margin-bottom: 0; }
+.pai-root:not(.pai-inline-root) .pai-card {
+  padding: 19px 19px 17px; border-radius: 20px;
+  border: 1px solid rgba(96, 82, 183, .14);
+  background: linear-gradient(148deg, var(--pai-layer) 0%, color-mix(in srgb, var(--pai-layer) 94%, #ece9ff) 100%);
+  box-shadow:
+    0 18px 36px -30px rgba(26, 19, 89, .58),
+    0 2px 6px -4px rgba(28, 22, 82, .08),
+    inset 0 1px 0 rgba(255, 255, 255, .82);
+}
+.pai-root:not(.pai-inline-root) .pai-card::before { left: 0; top: 20px; bottom: 20px; width: 3px; border-radius: 0 5px 5px 0; opacity: 1; }
+.pai-root:not(.pai-inline-root) .pai-card-blue::before { background: linear-gradient(180deg, #9a8af4, #5e51d5); }
+.pai-root:not(.pai-inline-root) .pai-card-amber::before { background: linear-gradient(180deg, #f7c786, #e4a055); }
+.pai-root:not(.pai-inline-root) .pai-card-rose::before { background: linear-gradient(180deg, #f3a3b7, #da708b); }
+.pai-root:not(.pai-inline-root) .pai-card-top { gap: 8px; }
+.pai-root:not(.pai-inline-root) .pai-badges { gap: 5px; }
+.pai-root:not(.pai-inline-root) .pai-badge {
+  height: 26px; padding: 0 9px; gap: 5px; border-radius: 8px; font-size: 11.5px; font-weight: 690; letter-spacing: .012em;
+}
+.pai-root:not(.pai-inline-root) .pai-badge-blue { color: #554ac4; background: #eeebff; }
+.pai-root:not(.pai-inline-root) .pai-badge-green { color: #0e7a69; background: #e1f6ef; }
+.pai-root:not(.pai-inline-root) .pai-badge-amber { color: #9e641e; background: #fff1dc; }
+.pai-root:not(.pai-inline-root) .pai-badge-rose { color: #b04a66; background: #ffe8ee; }
+.pai-root:not(.pai-inline-root) .pai-badge-violet { color: #6e50c3; background: #f0eaff; }
+.pai-root:not(.pai-inline-root) .pai-badge-sky { color: #166f9d; background: #e4f4fb; }
+.pai-root:not(.pai-inline-root) .pai-badge-slate { color: #68718e; background: #eef0f7; }
+.pai-root:not(.pai-inline-root) .pai-badge-quiet { color: #7c819e; background: transparent; border: 1px solid rgba(95, 84, 172, .17); }
+.pai-root:not(.pai-inline-root) .pai-card .pai-badge.pai-cat-about { color: #b04868; background: #ffe8ef; }
+.pai-root:not(.pai-inline-root) .pai-card .pai-badge.pai-cat-work { color: #0e7a69; background: #e1f6ef; }
+  .pai-root:not(.pai-inline-root) .pai-card .pai-badge.pai-cat-project { color: #5d4fc6; background: #eeebff; }
+  .pai-root:not(.pai-inline-root) .pai-card .pai-badge.pai-cat-recent { color: #98631f; background: #fff0db; }
+  .pai-root:not(.pai-inline-root) .pai-card .pai-badge.pai-cat-none { color: #68718e; background: #eef0f7; }
+.pai-root:not(.pai-inline-root) .pai-origin { color: #8589a4; font-size: 11.6px; }
+.pai-root:not(.pai-inline-root) .pai-origin strong { color: #646b8e; }
+.pai-root:not(.pai-inline-root) .pai-card-title { margin-top: 11px; color: #171c3c; font-size: 16.4px; font-weight: 750; line-height: 1.48; letter-spacing: -.012em; }
+.pai-root:not(.pai-inline-root) .pai-reason {
+  margin-top: 12px; padding: 10px 12px; gap: 10px; border-radius: 12px;
+  background: color-mix(in srgb, var(--pai-layer2) 72%, var(--pai-layer));
+  color: #696e8e; font-size: 12.4px; line-height: 1.65;
+}
+.pai-root:not(.pai-inline-root) .pai-reason-label { color: #8b8eaa; font-size: 10.9px; letter-spacing: .065em; }
+.pai-root:not(.pai-inline-root) .pai-content { margin-top: 12px; color: #303654; font-size: 14.2px; line-height: 1.82; }
+.pai-root:not(.pai-inline-root) .pai-chips { margin-top: 12px; gap: 6px; }
+.pai-root:not(.pai-inline-root) .pai-chip {
+  height: 24px; padding: 0 8px; border-radius: 7px; color: #747897; background: #f3f1fa; font-size: 11.35px;
+}
+.pai-root:not(.pai-inline-root) .pai-chip-project { color: #5a52c7; background: #efedff; }
+.pai-root:not(.pai-inline-root) .pai-diff { gap: 9px; margin-top: 12px; }
+.pai-root:not(.pai-inline-root) .pai-diff-pane { padding: 11px 12px 12px; border-radius: 13px; font-size: 12.9px; line-height: 1.72; }
+.pai-root:not(.pai-inline-root) .pai-diff-old { color: #6e7391; background: #f5f4fa; border-color: rgba(96, 84, 170, .10); }
+.pai-root:not(.pai-inline-root) .pai-diff-new { background: rgba(42, 170, 137, .065); border-color: rgba(42, 160, 132, .19); }
+.pai-root:not(.pai-inline-root) .pai-forget-box { margin-top: 12px; border-radius: 15px; }
+.pai-root:not(.pai-inline-root) .pai-card-actions {
+  margin-top: 16px; padding-top: 2px; gap: 9px; align-items: center;
+}
+  .pai-root:not(.pai-inline-root) .pai-action-hint { color: #898ca8; font-size: 12.2px; line-height: 1.55; }
+  .pai-root:not(.pai-inline-root) .pai-action-buttons { gap: 7px; }
+  .pai-root:not(.pai-inline-root) .pai-action-buttons .pai-btn { min-width: 68px; padding: 0 13px; }
+.pai-root:not(.pai-inline-root) .pai-btn-ghost {
+  color: #5f6688; background: color-mix(in srgb, var(--pai-layer) 82%, #f0eefb);
+  border-color: rgba(95, 84, 172, .17); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .66);
+}
+.pai-root:not(.pai-inline-root) .pai-btn-ghost:hover:not(:disabled) { color: #343b62; background: #f0eff8; border-color: rgba(95, 84, 172, .25); }
+.pai-root:not(.pai-inline-root) .pai-btn-danger {
+  color: #fff; border-color: rgba(191, 73, 103, .35);
+  background: linear-gradient(135deg, #df6c87, #c84e6b);
+  box-shadow: 0 10px 18px -12px rgba(179, 52, 83, .78), inset 0 1px 0 rgba(255, 255, 255, .25);
+}
+.pai-root:not(.pai-inline-root) .pai-btn-danger:hover:not(:disabled) { filter: brightness(1.04); }
+.pai-root:not(.pai-inline-root) .pai-list-head { margin: 1px 2px 14px; color: #737796; font-size: 12.8px; }
+.pai-root:not(.pai-inline-root) .pai-search {
+  height: 39px; padding: 0 13px; gap: 8px; border-radius: 13px; border: 1px solid rgba(94, 82, 178, .16);
+  background: color-mix(in srgb, var(--pai-layer) 94%, transparent);
+  box-shadow: 0 9px 20px -20px rgba(21, 17, 77, .55), inset 0 1px 0 rgba(255, 255, 255, .75);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.pai-root:not(.pai-inline-root) .pai-search:focus-within { border-color: rgba(103, 87, 214, .5); box-shadow: 0 0 0 4px rgba(109, 92, 220, .1); }
+  .pai-root:not(.pai-inline-root) .pai-search input { font-size: 13px; color: #2f3658; }
+  .pai-root:not(.pai-inline-root) .pai-filter-row { gap: 9px; margin: 0 0 15px; }
+  .pai-root:not(.pai-inline-root) .pai-filter-chips { gap: 7px; }
+  .pai-root:not(.pai-inline-root) .pai-filter-chip {
+    height: 30px; padding: 0 12px; border-radius: 10px; gap: 6px; color: #717696;
+    background: color-mix(in srgb, var(--pai-layer) 90%, transparent); border-color: rgba(96, 84, 173, .13); font-size: 12px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-filter-chip:hover { color: #333a63; border-color: rgba(96, 84, 173, .23); background: var(--pai-layer); }
+  .pai-root:not(.pai-inline-root) .pai-filter-chip.pai-filter-on,
+  .pai-root:not(.pai-inline-root) .pai-filter-chip.pai-filter-on:hover { color: #594ec9; border-color: rgba(105, 90, 215, .24); background: #eeecff; font-weight: 700; }
+  .pai-root:not(.pai-inline-root) .pai-filter-count { color: #777b9a; }
+  .pai-root:not(.pai-inline-root) .pai-filter-chip.pai-filter-on .pai-filter-count { color: #5d51c9; opacity: 1; }
+.pai-root:not(.pai-inline-root) .pai-record {
+  position: relative; padding: 19px 21px 17px; margin-bottom: 13px; border-radius: 19px;
+  border: 1px solid rgba(96, 82, 180, .13);
+  background: linear-gradient(148deg, var(--pai-layer) 0%, color-mix(in srgb, var(--pai-layer) 95%, #efedff) 100%);
+  box-shadow: 0 15px 33px -30px rgba(26, 20, 88, .55), 0 2px 5px -4px rgba(29, 23, 82, .07), inset 0 1px 0 rgba(255, 255, 255, .82);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.pai-root:not(.pai-inline-root) .pai-record::before {
+  content: ""; position: absolute; left: 21px; top: 0; width: 33px; height: 3px; border-radius: 0 0 4px 4px;
+  background: linear-gradient(90deg, #8273e8, #c8baff); opacity: .9;
+}
+.pai-root:not(.pai-inline-root) .pai-record:hover {
+  transform: translateY(-2px); border-color: rgba(105, 90, 205, .23);
+  box-shadow: 0 23px 41px -30px rgba(26, 20, 88, .58), 0 3px 8px -4px rgba(29, 23, 82, .08), inset 0 1px 0 rgba(255, 255, 255, .84);
+}
+  .pai-root:not(.pai-inline-root) .pai-record-head { align-items: flex-start; gap: 9px; }
+  .pai-root:not(.pai-inline-root) .pai-record-title-wrap { align-items: center; gap: 7px; row-gap: 6px; }
+  .pai-root:not(.pai-inline-root) .pai-record-title { color: #171c3c; font-size: 15.8px; font-weight: 750; line-height: 1.5; letter-spacing: -.008em; }
+  .pai-root:not(.pai-inline-root) .pai-record-body { margin-top: 8px; color: #4c5371; font-size: 13.9px; line-height: 1.8; }
+  .pai-root:not(.pai-inline-root) .pai-record-foot { margin-top: 11px; gap: 9px; align-items: flex-end; }
+  .pai-root:not(.pai-inline-root) .pai-record .pai-chip { height: 23px; font-size: 11.2px; }
+  .pai-root:not(.pai-inline-root) .pai-record-right { color: #979ab1; font-size: 11.45px; }
+  .pai-root:not(.pai-inline-root) .pai-text-btn { color: #584dc3; border-radius: 8px; }
+  .pai-root:not(.pai-inline-root) .pai-text-btn:hover { background: #eeecff; }
+  .pai-root:not(.pai-inline-root) .pai-verify-btn { color: #98631f; background: #fff0db; border-radius: 9px; }
+  .pai-root:not(.pai-inline-root) .pai-verify-btn:hover:not(:disabled) { background: #ffe6c4; }
+  .pai-root:not(.pai-inline-root) .pai-record-actions { opacity: .68; transition: opacity .16s ease; gap: 1px; }
+  .pai-root:not(.pai-inline-root) .pai-record:hover .pai-record-actions,
+  .pai-root:not(.pai-inline-root) .pai-record:focus-within .pai-record-actions { opacity: 1; }
+  .pai-root:not(.pai-inline-root) .pai-icon-btn { width: 31px; height: 31px; border-radius: 9px; color: #8b8fa9; border: 1px solid transparent; }
+  .pai-root:not(.pai-inline-root) .pai-icon-btn:hover:not(:disabled) { color: #584dc3; background: #eeecff; border-color: rgba(104, 89, 207, .12); }
+  .pai-root:not(.pai-inline-root) .pai-icon-btn.pai-icon-rose:hover:not(:disabled) { color: #bd4865; background: #ffeaf0; border-color: rgba(200, 78, 107, .13); }
+.pai-root:not(.pai-inline-root) .pai-panel {
+  padding: 21px 22px 20px; margin-bottom: 14px; border-radius: 20px;
+  border: 1px solid rgba(96, 82, 180, .13);
+  background: linear-gradient(148deg, var(--pai-layer) 0%, color-mix(in srgb, var(--pai-layer) 95%, #efedff) 100%);
+  box-shadow: 0 18px 35px -31px rgba(25, 19, 88, .54), 0 2px 5px -4px rgba(29, 23, 82, .07), inset 0 1px 0 rgba(255, 255, 255, .82);
+}
+.pai-root:not(.pai-inline-root) .pai-panel-head { margin-bottom: 16px; gap: 11px; align-items: center; }
+.pai-root:not(.pai-inline-root) .pai-panel-icon {
+  width: 41px; height: 41px; flex-basis: 41px; border-radius: 13px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .78);
+}
+.pai-root:not(.pai-inline-root) .pai-panel-icon.pai-bg-blue { color: #6455d2; background: linear-gradient(140deg, #eeeaff, #e2dcff); }
+.pai-root:not(.pai-inline-root) .pai-panel-icon.pai-bg-violet { color: #6553d4; background: linear-gradient(140deg, #ece9ff, #ded8ff); }
+.pai-root:not(.pai-inline-root) .pai-panel-icon.pai-bg-rose { color: #b54c6b; background: linear-gradient(140deg, #ffe9ef, #ffdce6); }
+.pai-root:not(.pai-inline-root) .pai-panel-title { color: #1b2043; font-size: 16.5px; font-weight: 760; letter-spacing: -.01em; }
+.pai-root:not(.pai-inline-root) .pai-panel-desc { margin-top: 4px; color: #757a99; font-size: 12.8px; line-height: 1.65; }
+.pai-root:not(.pai-inline-root) .pai-info-row { padding: 11px 0; border-top-color: rgba(96, 84, 173, .095); gap: 15px; }
+.pai-root:not(.pai-inline-root) .pai-info-label { flex-basis: 82px; color: #9295ae; font-size: 12.1px; }
+.pai-root:not(.pai-inline-root) .pai-info-value { color: #4f5777; font-size: 12.7px; line-height: 1.72; }
+.pai-root:not(.pai-inline-root) .pai-code {
+  padding: 4px 9px; border-radius: 7px; color: #4d4a87; background: #f0effa; border: 1px solid rgba(95, 84, 172, .11);
+  font-size: 11.9px;
+}
+  .pai-root:not(.pai-inline-root) .pai-inline-ok { color: #138b77; }
+.pai-root:not(.pai-inline-root) .pai-warn-box {
+  margin-top: 13px; padding: 11px 13px; border-radius: 12px; color: #986326;
+  background: linear-gradient(120deg, #fff8ec, #fffbf5); border-color: rgba(218, 163, 87, .25); font-size: 12.5px; line-height: 1.68;
+}
+.pai-root:not(.pai-inline-root) .pai-export-row { margin-top: 15px; gap: 12px; align-items: center; }
+.pai-root:not(.pai-inline-root) .pai-export-note { color: #8a8ea9; font-size: 12px; }
+.pai-root:not(.pai-inline-root) .pai-confirm { padding: 12px 14px; border-radius: 14px; font-size: 12.6px; border-color: rgba(95, 84, 172, .14); background: color-mix(in srgb, var(--pai-layer2) 74%, var(--pai-layer)); }
+.pai-root:not(.pai-inline-root) .pai-empty {
+  padding: 22px; border-radius: 17px; border: 1px dashed rgba(100, 86, 188, .23);
+  background: color-mix(in srgb, var(--pai-layer) 84%, transparent); color: #8589a5; font-size: 12.8px;
+}
+.pai-root:not(.pai-inline-root) .pai-footer {
+  display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 19px; color: #999ab4; font-size: 11.6px; letter-spacing: .015em;
+}
+.pai-root:not(.pai-inline-root) .pai-modal { border-radius: 22px; border-color: rgba(96, 82, 180, .18); box-shadow: 0 34px 80px -28px rgba(15, 11, 53, .5); }
+.pai-root:not(.pai-inline-root) .pai-modal-head { padding: 22px 23px 15px; }
+@media (max-width: 860px) {
+  .pai-root:not(.pai-inline-root) .pai-hero { flex-direction: column; align-items: stretch; gap: 16px; padding: 24px 23px 51px; }
+  .pai-root:not(.pai-inline-root) .pai-hero-side { align-items: flex-start; padding-top: 0; }
+  .pai-root:not(.pai-inline-root) .pai-status-row { justify-content: flex-start; }
+  .pai-root:not(.pai-inline-root) .pai-pending-grid { display: flex; flex-direction: column; gap: 14px; }
+  .pai-root:not(.pai-inline-root) .pai-pending-column { display: contents; }
+  .pai-root:not(.pai-inline-root) .pai-pending-grid .pai-card { order: var(--pai-i); margin-bottom: 0; }
+}
+@media (max-width: 660px) {
+  .pai-root:not(.pai-inline-root) .pai-title { font-size: 25px; }
+  .pai-root:not(.pai-inline-root) .pai-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: -25px 13px 0; }
+  .pai-root:not(.pai-inline-root) .pai-toolbar { flex-wrap: wrap; padding: 8px; }
+  .pai-root:not(.pai-inline-root) .pai-toolbar-actions { width: 100%; justify-content: flex-end; }
+  .pai-root:not(.pai-inline-root) .pai-diff { grid-template-columns: 1fr; }
+  .pai-root:not(.pai-inline-root) .pai-record-foot, .pai-root:not(.pai-inline-root) .pai-export-row { align-items: flex-start; flex-direction: column; }
+  .pai-root:not(.pai-inline-root) .pai-card-actions { align-items: flex-start; flex-direction: column; }
+}
+
 `;
 
     if (typeof document !== 'undefined' && !document.getElementById('pai-settings-style')) {
@@ -616,7 +956,7 @@ window.__ModuleLoader__.load({
       const categoryCell = item.kind === 'forget' ? null : h(CatBadge, { value: itemCat });
       const changedCat = item.kind === 'update' && target && normCat(target.category) !== normCat(itemCat);
 
-      return h('article', { className: `pai-card ${kind.card}`, style: { animationDelay: `${Math.min(index, 5) * 35}ms` } },
+      return h('article', { className: `pai-card ${kind.card}`, style: { animationDelay: `${Math.min(index, 5) * 35}ms`, '--pai-i': String(index) } },
         h('div', { className: 'pai-card-top' },
           h('div', { className: 'pai-badges' },
             h(Badge, { tone: kind.tone, icon: kind.icon }, kind.label),
@@ -887,14 +1227,14 @@ window.__ModuleLoader__.load({
           h('div', { style: { minWidth: 0 } },
             h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI MEMORY  ·  多维记忆'),
             h('h1', { className: 'pai-title' }, 'Personal AI Memory'),
-            h('p', { className: 'pai-subtitle' }, '多维记忆：普通工作记忆 AI 可以先自记、标成未核验；关于你的事仍由你点头。想自己加、改、删也可以。'))),
+            h('p', { className: 'pai-subtitle' }, '把关于你的小事、做过的事和踩过的坑，留在自己的电脑里。关于你的事由你点头，普通工作记忆 AI 可以先记下、标成未核验。'))),
         h('div', { className: 'pai-hero-side' },
           h('div', { className: 'pai-status-row' },
             h('span', { className: 'pai-pill pai-pill-blue' }, h(Icon, { name: 'lock', size: 12, strokeWidth: 2 }), '本地加密'),
             ok ? h('span', { className: 'pai-pill pai-pill-ok' }, h(Icon, { name: 'shield', size: 12, strokeWidth: 2 }), '完整性通过') : null,
             data && data.demo ? h('span', { className: 'pai-pill pai-pill-demo' }, h(Icon, { name: 'sparkles', size: 12, strokeWidth: 2 }), '演示库 · 合成数据') : null),
           h('div', { className: 'pai-hero-meta' },
-            h('span', null, 'M0 技术预览'), h('span', { className: 'pai-dot' }), h('span', null, '数据只在本机'))));
+            h('span', null, '本地优先'), h('span', { className: 'pai-dot' }), h('span', null, '数据只在本机'))));
     }
 
     function DataTab({ data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult, onRestore, onPurgeRequest, busyRecord }) {
@@ -1253,7 +1593,16 @@ window.__ModuleLoader__.load({
               h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'inbox', size: 24 })),
               h('h3', { className: 'pai-empty-title' }, '现在没有等你拍板的提议'),
               h('p', { className: 'pai-empty-desc' }, 'AI 想改动、移除，或记关于你的事情时，会先放到这里；你同意之前，它不算已确认记忆。普通工作记忆它可以自记，会出现在「已记住」里并标成未核验。想自己写一条，也可以点右上角「记一条」。'))
-            : pending.map((item, i) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide }))) : null,
+            : h(React.Fragment, null,
+                h('div', { className: 'pai-pane-intro' },
+                  h('div', { className: 'pai-pane-intro-mark' }, h(Icon, { name: 'inbox', size: 18 })),
+                  h('div', { className: 'pai-pane-intro-copy' },
+                    h('div', { className: 'pai-pane-intro-title' }, `有 ${pending.length} 件事，等你点头`),
+                    h('div', { className: 'pai-pane-intro-desc' }, 'AI 负责提，决定权在你。同意后才会写进已确认记忆，先不要就原样留着。'))),
+                h('div', { className: 'pai-pending-grid' },
+                  ...pending.reduce((columns, item, i) => { columns[i % 2].push({ item, i }); return columns; }, [[], []]).map((column, ci) =>
+                    h('div', { className: 'pai-pending-column', key: ci },
+                      ...column.map(({ item, i }) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide })))))) ) : null,
         tab === 'records' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '已记住' },
           h('div', { className: 'pai-list-head' },
             h('div', { className: 'pai-list-summary' }, records.length ? `共 ${records.length} 条已记住：${confirmedCount} 条已确认${unverifiedCount ? `，${unverifiedCount} 条 AI 自记待你核验` : ''}${(query.trim() || catFilter !== 'all') ? `；当前筛出 ${filteredRecords.length} 条` : ''}` : '还没有记住任何东西'),
