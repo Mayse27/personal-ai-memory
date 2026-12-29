@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-personal-ai-memory',
+  id: '@local/personalai-dsh',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
