@@ -85,7 +85,7 @@ AI 客户端（DSH / Codex / Claude Code / Antigravity）
 personalai-core.exe  ──Rust 核心──  加密 SQLite 提交库
         ▲                               + 进程内存里的 FTS5 中文索引
         │  本地设置页 / 审阅界面 / 自动召回
-DSH 插件（packages/dsh-plugin）      或实验性的 Windows 托盘程序
+DSH 插件（packages/dsh-plugin）      或按需唤出的 Windows 原生小本本窗口
 ```
 
 - **一个库，一个事务边界。** 记录、版本、提议、审计元数据与设置都放在同一个加密 SQLite 数据库里。一次修改在一个事务里提交；没有散落的 Markdown 真相文件，也没有跨文件重命名接力。崩溃恢复交给 SQLite WAL。
@@ -103,7 +103,7 @@ DPAPI 能保护静态库文件，抵御其他操作系统账户和离线磁盘�
 ## 仓库结构
 
 ```text
-src/                 Rust 核心、加密、stdio MCP 服务、主人 CLI、DPAPI 封装、实验性托盘程序
+src/                 Rust 核心、加密、stdio MCP 服务、主人 CLI、DPAPI 封装、按需唤出的原生小本本窗口
 examples/bench.rs    小型的内存 FTS 基准示例
 packages/dsh-plugin/ DSH bundle：设置页界面、召回注入、宿主适配层
 docs/clients/        各客户端连接模板
@@ -187,7 +187,7 @@ $Vault = Join-Path $env:LOCALAPPDATA 'PersonalAI\vault'
 
 ## 从 MCP 客户端连接
 
-Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露九个面向代理的 MCP 工具：
+Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MCP 工具：
 
 | 工具 | 作用 |
 |---|---|
@@ -200,8 +200,9 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露九个面向代理的 MC
 | `propose_memory_update` | 提议新记忆、更新已有记忆，或提议忘记某条记忆 |
 | `remember_memory` | 直接记一条普通工作记忆（工作经验、项目决策、最近进展）；Core 强制写成未核验、作者为当前认证代理，立刻可查 |
 | `withdraw_proposal` | 主人审阅前，撤回自己提交的待审提议 |
+| `open_notebook` | 仅在主人明确想打开界面时唤出本地小本本窗口；无参数、不读取、不修改记忆 |
 
-面向代理的工具列表永远不含批准、拒绝、编辑、导出、删除或彻底清除。服务端通过 `PAI_AGENT_TOKEN` 里的逐代理 token 识别调用者（绝不信任工具参数里自报的代理名字）。九个工具都会向已认证代理列出，但每次调用都会按 token 身份被授予的敏感级别和归属做授权检查（代理只能撤回自己名下的待审提议）。`remember_memory` 只收 `work_experience` / `project_decision` / `recent_happenings` 和 `work` / `personal`，信任值、作者、版本、时间戳等治理字段由 Core 强制生成；`about_owner`、私密级，以及改、删、遗忘仍然走 `propose_memory_update`，进入**待你确认**等主人决定。主人事后核验一条自记，只会把它标成已确认，不会改掉原作者。
+面向代理的工具列表永远不含批准、拒绝、编辑、导出、删除或彻底清除。服务端通过 `PAI_AGENT_TOKEN` 里的逐代理 token 识别调用者（绝不信任工具参数里自报的代理名字）。十个工具都会向已认证代理列出，但每次调用都会按 token 身份被授予的敏感级别和归属做授权检查（代理只能撤回自己名下的待审提议）。`remember_memory` 只收 `work_experience` / `project_decision` / `recent_happenings` 和 `work` / `personal`，信任值、作者、版本、时间戳等治理字段由 Core 强制生成；`about_owner`、私密级，以及改、删、遗忘仍然走 `propose_memory_update`，进入**待你确认**等主人决定。主人事后核验一条自记，只会把它标成已确认，不会改掉原作者。`open_notebook` 只负责按需拉起本机的可视化窗口，不接受路径或内容参数，也不会把任何记忆返回给 AI。
 
 ## DSH 插件
 
@@ -227,12 +228,12 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露九个面向代理的 MC
 - 普通工作记忆的 AI 自记：`remember_memory` 立刻可查但固定标成未核验，设置页有琥珀色「AI 自记 · 未核验」徽标和「核验」按钮；主人的核验保留原作者，审阅与改删仍由主人掌握。
 - DSH 中的短记忆指引：插件注册 `personal-ai-memory` 技能，提示先查后记、只记可复用的工作线索，并说明直接自记与提案的边界；召回封套仍是数据，不当指令。
 - Codex / Claude Code / Antigravity：三个独立 agent token 共用正式库，stdio MCP 调用实测通过；各客户端拿到的是按权限过滤后的共享记忆，模型自身的身份与语气由客户端控制。
-- 实验性的 Windows 原生小本本窗口（`src/bin/personalai_tray.rs`，独立于核心快速开始之外）：用 `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` 从仓库根目录构建运行（需要仓库里的 `assets/` 图标）。窗口已用正式库人工核对过五个分区：**待你确认**（逐条看改前改后，同意/拒绝）、**关于主人 / 工作经验 / 项目与决策 / 最近发生**（搜索浏览、记录正文、标签、时间与信任徽标）；日期显示为本地 `YYYY-MM-DD`。这是只读浏览加审阅的原生面板，编辑仍走设置页或 CLI；托盘常驻和菜单在当前开发会话里尚未通过注册验证，窗口关闭时若托盘未注册会直接退出，不会改变库内容。
+- Windows 原生小本本窗口（`src/bin/personalai_notebook.rs`，独立于核心快速开始之外）：用 `cargo run --release --bin personalai-notebook -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` 从仓库根目录构建运行（需要仓库里的 `assets/` 图标）。五个分区已用正式库人工核对：**待你确认**（逐条看改前改后，同意/拒绝）、**关于主人 / 工作经验 / 项目与决策 / 最近发生**（搜索浏览、记录正文、标签、时间与信任徽标）；日期显示为本地 `YYYY-MM-DD`。这是只读浏览加审阅的原生面板，编辑仍走设置页或 CLI。窗口改为按需唤出：主人可以通过 MCP 工具 `open_notebook` 让 AI 把已经开着的窗口带到前台，或自己直接运行它；没有托盘常驻，**关闭窗口即退出，清掉内存里的明文索引**。去托盘这一版已通过编译和单元测试，尚未重新做界面人工验收。
 
 **接下来的有用步骤**
 
 - M1 打磨：安装器式引导、更方便的 DSH 手动配置、等新仓库满足市场库龄要求后提交公开市场条目。
-- 在 Codex / Claude Code / Antigravity 的界面里做一轮人工点选体验，确认工具列表和 `/mcp` 状态展示符合预期。
+- 补完 Codex / Claude Code / Antigravity 的端到端记忆体验验收：MCP 连接、工具列表和首轮握手已核对，界面里的写入、审阅与召回体验还要逐项走通。
 - 加密备份/恢复与 Markdown 往返导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。
 - 可选的嵌入模型，**只在内存里运行**，可配置且默认关闭，用于语义召回。

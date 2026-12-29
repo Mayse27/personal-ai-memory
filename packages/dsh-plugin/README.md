@@ -63,7 +63,7 @@ $Vault = Join-Path $env:LOCALAPPDATA 'PersonalAI\vault'
 
 ## AI 能用哪些工具
 
-插件不把治理权交给 AI。Core 的 stdio MCP 服务向已认证代理列出九个工具：`get_profile`、`search_memory`、`get_memory_by_id`、`get_project_context`、`get_context_pack`、`propose_memory_update`、`remember_memory`、`withdraw_proposal`、`get_memory_history`。工具列表不含批准、拒绝、编辑、导出、删除；每次调用仍会按 token 身份与授予的敏感级别做授权检查。
+插件不把治理权交给 AI。Core 的 stdio MCP 服务向已认证代理列出十个工具：`get_profile`、`search_memory`、`get_memory_by_id`、`get_project_context`、`get_context_pack`、`propose_memory_update`、`remember_memory`、`withdraw_proposal`、`get_memory_history`、`open_notebook`。工具列表不含批准、拒绝、编辑、导出、删除；每次调用仍会按 token 身份与授予的敏感级别做授权检查。`open_notebook` 只在主人明确想看界面时唤出本机可视化小本本窗口，不接受路径或内容参数，不读取、不修改记忆，关闭窗口即退出并清除内存里的明文索引。
 
 `propose_memory_update` 只能提交待审提议。`remember_memory` 只收 `work_experience` / `project_decision` / `recent_happenings` 和 `work` / `personal`，可以立刻被检索与带预算召回，但始终排在已确认记忆之后并带着 `unverified` 标记；信任值、作者、版本、时间戳等字段由 Core 根据认证上下文强制生成，传入会被拒绝。`about_owner`、私密级以及改、删、遗忘仍只能走提议等主人确认。召回包把未核验自记标成 `[unverified|…]` 作为待核实的线索，核心档案层只收主人确认过的内容。
 

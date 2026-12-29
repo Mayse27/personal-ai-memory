@@ -14,8 +14,8 @@ name = "personalai"
 path = "src/main.rs"
 
 [[bin]]
-name = "personalai-tray"
-path = "src/bin/personalai_tray.rs"
+name = "personalai-notebook"
+path = "src/bin/personalai_notebook.rs"
 
 [dependencies]
 rusqlite = { version = "0.37", features = ["bundled-full", "backup"] }

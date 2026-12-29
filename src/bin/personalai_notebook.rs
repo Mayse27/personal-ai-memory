@@ -1,10 +1,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! PersonalAI M1b · Personal AI Memory
-//! A tiny native Windows tray window. No WebView, no Electron, no network:
+//! PersonalAI · Personal AI Memory notebook
+//! An on-demand native Windows window. No WebView, no Electron, no network, no tray:
 //! only Win32 + the same Rust Vault core as the MCP server.
 //!
-//! Window close hides to the tray. "退出并上锁" destroys the window, drops the
-//! Vault (zeroizing its master key) and exits — which clears the plaintext index.
+//! Closing the window destroys it, drops the Vault (zeroizing its master key) and exits,
+//! which clears the plaintext in-memory index. The owner asks an AI to call the
+//! `open_notebook` MCP tool, or launches this executable directly, to bring it up.
 //! Owner approvals happen only here or in the owner CLI; never through MCP.
 
 #[cfg(windows)]
@@ -41,33 +42,29 @@ mod win {
         GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
-    use windows_sys::Win32::UI::Shell::{
-        Shell_NotifyIconW, ShellExecuteW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
-        NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-        DestroyWindow, DispatchMessageW, DrawIconEx, FindWindowW, GetClientRect, GetCursorPos, GetMessageW,
-        GetSystemMetrics, HICON, LoadCursorW, LoadIconW, LoadImageW, MessageBoxW, PostMessageW,
-        PostQuitMessage, RegisterClassExW, SendMessageW, SetForegroundWindow, SetTimer, ShowWindow,
-        SystemParametersInfoW, TrackPopupMenu, TranslateMessage, CS_DROPSHADOW, CS_HREDRAW,
-        CS_VREDRAW, DI_NORMAL, HTCAPTION, HTCLIENT, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON,
-        LR_LOADFROMFILE, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
-        MB_TOPMOST, MB_YESNO, MF_SEPARATOR, MF_STRING, IDYES, SM_CXSMICON, SM_CYSMICON,
-        SPI_GETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
-        WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT,
-        WM_RBUTTONUP, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_POPUP,
+        CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, DrawIconEx,
+        FindWindowW, GetClientRect, GetMessageW, GetSystemMetrics, HICON, LoadCursorW, LoadIconW,
+        LoadImageW, MessageBoxW, PostQuitMessage, RegisterClassExW, SendMessageW,
+        SetForegroundWindow, SetTimer, ShowWindow, SystemParametersInfoW, TranslateMessage,
+        CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW, DI_NORMAL, HTCAPTION, HTCLIENT, IDC_ARROW,
+        IDI_APPLICATION, IMAGE_ICON, LR_LOADFROMFILE, MB_DEFBUTTON2, MB_ICONERROR,
+        MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, IDYES, SM_CXSMICON,
+        SM_CYSMICON, SPI_GETWORKAREA, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE, WM_DESTROY,
+        WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_SETICON, WM_TIMER, WNDCLASSEXW,
+        WS_POPUP,
     };
 
     const APP_TITLE: &str = "PersonalAI 小本本 · 本地加密记忆";
-    const WM_TRAY: u32 = WM_APP + 1;
+    const WINDOW_CLASS: &str = "PersonalAINotebookWindow";
     const TIMER_POLL: usize = 1;
-    const MUTEX_NAME: &str = "Local\\PersonalAI.Tray.M1b";
+    const MUTEX_NAME: &str = "Local\\PersonalAI.Notebook.M1b";
 
     static APP: AtomicPtr<AppState> = AtomicPtr::new(null_mut());
 
     fn log_line(msg: &str) {
-        if let Ok(path) = std::env::var("PAI_TRAY_LOG") {
+        if let Ok(path) = std::env::var("PAI_NOTEBOOK_LOG") {
             if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
                 let _ = writeln!(f, "{} {}", now_secs(), msg);
             }
@@ -201,7 +198,6 @@ mod win {
         scale: f32,
         icon_big: HICON,
         icon_normal: HICON,
-        icon_badge: HICON,
         icon_big_px: i32,
         cards: Vec<CardView>,
         records: Vec<MemoryRecord>,
@@ -223,10 +219,6 @@ mod win {
         hover: Option<HoverKey>,
         notice: Option<Notice>,
         close_rect: RECT,
-        tray_added: bool,
-        tray_badge: bool,
-        tray_tip: String,
-        exiting: bool,
         track_leave: bool,
     }
 
@@ -364,81 +356,7 @@ mod win {
             self.scroll = self.scroll.max(0);
             self.list_scroll = self.list_scroll.max(0);
             self.detail_scroll = self.detail_scroll.max(0);
-            if let Err(e) = self.update_tray() {
-                log_line(&format!("tray update failed: {e}"));
-            }
             Ok(true)
-        }
-
-        fn tooltip(&self) -> String {
-            if self.cards.is_empty() {
-                format!("PersonalAI · 已解锁 · {} 条记忆 · 无待审", self.records.len())
-            } else {
-                format!("PersonalAI · 已解锁 · {} 条待审", self.cards.len())
-            }
-        }
-
-        fn add_tray(&mut self) -> Result<(), String> {
-            let mut n = self.nid();
-            let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &mut n) };
-            if ok == 0 {
-                return Err(format!("Shell_NotifyIconW(NIM_ADD) failed: {}", unsafe { GetLastError() }));
-            }
-            self.tray_added = true;
-            self.tray_badge = !self.cards.is_empty();
-            self.tray_tip = self.tooltip();
-            // Let Windows know we support the newer tooltip semantics.
-            Ok(())
-        }
-
-        fn update_tray(&mut self) -> Result<(), String> {
-            if !self.tray_added {
-                return Ok(());
-            }
-            let tip = self.tooltip();
-            let badge = !self.cards.is_empty();
-            if tip == self.tray_tip && badge == self.tray_badge {
-                return Ok(());
-            }
-            let mut n = self.nid();
-            let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &mut n) };
-            if ok == 0 {
-                return Err(format!("Shell_NotifyIconW(NIM_MODIFY) failed: {}", unsafe { GetLastError() }));
-            }
-            self.tray_tip = tip;
-            self.tray_badge = badge;
-            Ok(())
-        }
-
-        fn nid(&self) -> NOTIFYICONDATAW {
-            let mut n: NOTIFYICONDATAW = unsafe { zeroed() };
-            n.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-            n.hWnd = self.hwnd;
-            n.uID = 1;
-            // Legacy v0 callback format: lParam carries WM_LBUTTONUP / WM_RBUTTONUP,
-            // which is what wndproc below handles. NIF_SHOWTIP is only valid together
-            // with an explicit uVersion; leaving it set with version 0 makes
-            // Shell_NotifyIconW(NIM_ADD) fail with ERROR_ACCESS_DENIED.
-            n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-            n.uCallbackMessage = WM_TRAY;
-            n.hIcon = if self.cards.is_empty() { self.icon_normal } else { self.icon_badge };
-            let tip: Vec<u16> = self.tooltip().encode_utf16().take(127).collect();
-            for (i, ch) in tip.iter().enumerate() {
-                n.szTip[i] = *ch;
-            }
-            n
-        }
-
-        fn remove_tray(&mut self) {
-            if self.tray_added {
-                let mut n = self.nid();
-                unsafe {
-                    Shell_NotifyIconW(NIM_DELETE, &mut n);
-                }
-                self.tray_added = false;
-                self.tray_badge = false;
-                self.tray_tip.clear();
-            }
         }
 
         fn set_notice(&mut self, text: impl Into<String>, error: bool) {
@@ -570,14 +488,15 @@ mod win {
                 HitKey::Reject(id) => format!("reject {}", &id[..id.len().min(14)]),
                 HitKey::Tab(tab) => format!("tab {}", tab.label()),
                 HitKey::Record(id) => format!("record {}", &id[..id.len().min(14)]),
-                HitKey::Close => "hide-to-tray".into(),
+                HitKey::Close => "close".into(),
                 HitKey::Export => "export".into(),
                 HitKey::OpenFolder => "open-folder".into(),
             };
             log_line(&format!("click {label}"));
             match key {
                 HitKey::Close => unsafe {
-                    ShowWindow(self.hwnd, SW_HIDE);
+                    DestroyWindow(self.hwnd);
+                    return;
                 },
                 HitKey::Tab(tab) => self.switch_tab(tab),
                 HitKey::Record(id) => self.select_record(id),
@@ -620,7 +539,7 @@ mod win {
             if answer != IDYES {
                 return;
             }
-            let root = match std::env::var("PAI_TRAY_EXPORT_ROOT") {
+            let root = match std::env::var("PAI_NOTEBOOK_EXPORT_ROOT") {
                 Ok(p) => PathBuf::from(p),
                 Err(_) => {
                     let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
@@ -684,16 +603,12 @@ mod win {
 
     impl Drop for AppState {
         fn drop(&mut self) {
-            self.remove_tray();
             unsafe {
                 if !self.icon_big.is_null() {
                     DestroyIcon(self.icon_big);
                 }
                 if !self.icon_normal.is_null() {
                     DestroyIcon(self.icon_normal);
-                }
-                if !self.icon_badge.is_null() {
-                    DestroyIcon(self.icon_badge);
                 }
             }
         }
@@ -1659,7 +1574,7 @@ mod win {
         let (hint, hint_color, hint_bold) = if let Some(n) = notice_live {
             (n.text.clone(), if n.error { 0xB91C1C } else { 0x0F766E }, true)
         } else {
-            ("关窗只是收进托盘 · 退出会清空内存里的明文索引".to_string(), 0x647D95, false)
+            ("按需打开 · 关窗即退出并清除内存里的明文索引".to_string(), 0x647D95, false)
         };
 
         let link_y = footer_top + m(11.0);
@@ -1701,56 +1616,11 @@ mod win {
         SelectObject(hdc, old);
     }
 
-    fn circle_arrow_hint(_up: bool) -> bool {
-        true
-    }
-
     // ───────────────────────── window plumbing ─────────────────────────
 
     unsafe fn show_main(hwnd: HWND) {
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
-    }
-
-    unsafe fn tray_menu(hwnd: HWND) {
-        let menu = CreatePopupMenu();
-        if menu.is_null() {
-            return;
-        }
-        let show = wide("打开待审事项");
-        let folder = wide("打开数据目录");
-        let exit = wide("退出并上锁（清除内存明文）");
-        AppendMenuW(menu, MF_STRING, 101, show.as_ptr());
-        AppendMenuW(menu, MF_STRING, 102, folder.as_ptr());
-        AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, 103, exit.as_ptr());
-        let mut pt = POINT { x: 0, y: 0 };
-        GetCursorPos(&mut pt);
-        SetForegroundWindow(hwnd);
-        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
-        DestroyMenu(menu);
-        PostMessageW(hwnd, 0, 0, 0);
-        let ptr = APP.load(Ordering::SeqCst);
-        if ptr.is_null() {
-            return;
-        }
-        let state = &mut *ptr;
-        match cmd {
-            101 => {
-                if let Err(e) = state.refresh_data() {
-                    log_line(&format!("refresh from tray failed: {e}"));
-                }
-                show_main(hwnd);
-                InvalidateRect(hwnd, null(), 0);
-            }
-            102 => state.open_folder(),
-            103 => {
-                state.exiting = true;
-                state.remove_tray();
-                DestroyWindow(hwnd);
-            }
-            _ => {}
-        }
     }
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -1804,22 +1674,6 @@ mod win {
                 }
                 return 0;
             }
-            WM_TRAY => {
-                if !ptr.is_null() {
-                    let ev = (lparam as u32) & 0xffff;
-                    if ev == WM_LBUTTONUP || ev == 0x0203 || ev == 0x0201 {
-                        let state = &mut *ptr;
-                        if let Err(e) = state.refresh_data() {
-                            log_line(&format!("refresh from tray failed: {e}"));
-                        }
-                        show_main(hwnd);
-                        InvalidateRect(hwnd, null(), 0);
-                    } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
-                        tray_menu(hwnd);
-                    }
-                }
-                return 0;
-            }
             0x0084 => {
                 // WM_NCHITTEST — drag by the header, but leave the close button clickable.
                 if !ptr.is_null() {
@@ -1836,15 +1690,11 @@ mod win {
                 }
             }
             WM_CLOSE => {
-                if !ptr.is_null() {
-                    ShowWindow(hwnd, SW_HIDE);
-                }
+                // Real close: destroy the window, then exit and zeroize the vault.
+                DestroyWindow(hwnd);
                 return 0;
             }
             WM_DESTROY => {
-                if !ptr.is_null() {
-                    (&mut *ptr).remove_tray();
-                }
                 PostQuitMessage(0);
                 return 0;
             }
@@ -1942,7 +1792,7 @@ mod win {
         let dir = resolve_vault_dir();
         if !dir.join("vault.db").exists() {
             message_box_error(
-                &format!("找不到记忆库：{}\n\n请这样启动：\npersonalai-tray.exe --vault <记忆库目录>\n例如：personalai-tray.exe --vault \"C:\\Users\\<you>\\AppData\\Local\\PersonalAI\\vault\"", dir.display()),
+                &format!("找不到记忆库：{}\n\n请这样启动：\npersonalai-notebook.exe --vault <记忆库目录>\n例如：personalai-notebook.exe --vault \"C:\\Users\\<you>\\AppData\\Local\\PersonalAI\\vault\"", dir.display()),
                 "PersonalAI · 还没有记忆库",
                 null_mut(),
             );
@@ -1964,17 +1814,17 @@ mod win {
         };
 
         unsafe {
-            // one tray instance per desktop session
+            // one notebook window per desktop session
             let mname = wide(MUTEX_NAME);
             let _mutex = CreateMutexW(null_mut(), 0, mname.as_ptr());
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                // The tray is a single-instance app. Launching the exe again is the
-                // documented "叫它出来" gesture: wake the existing window and leave.
-                let cls = wide("PersonalAITrayWindowM1b");
+                // Already open: restore and foreground the existing notebook, then leave.
+                let cls = wide(WINDOW_CLASS);
                 let ttl = wide(APP_TITLE);
                 let existing = FindWindowW(cls.as_ptr(), ttl.as_ptr());
                 if !existing.is_null() {
-                    PostMessageW(existing, WM_TRAY, 0, WM_LBUTTONUP as LPARAM);
+                    ShowWindow(existing, SW_RESTORE);
+                    SetForegroundWindow(existing);
                 }
                 return;
             }
@@ -1987,9 +1837,8 @@ mod win {
             let big_px = (66.0 * sys_dpi).round() as i32;
             let icon_big = load_icon("personalai.ico", big_px.max(64), big_px.max(64));
             let icon_normal = load_icon("personalai.ico", small_px, small_py);
-            let icon_badge = load_icon("personalai-badge.ico", small_px, small_py);
 
-            let class_name = wide("PersonalAITrayWindowM1b");
+            let class_name = wide(WINDOW_CLASS);
             let wc = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 style: CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW,
@@ -2049,7 +1898,6 @@ mod win {
                 scale,
                 icon_big: icon_big_final,
                 icon_normal,
-                icon_badge,
                 icon_big_px: actual_big.max(64),
                 cards: Vec::new(),
                 records: Vec::new(),
@@ -2071,19 +1919,11 @@ mod win {
                 hover: None,
                 notice: None,
                 close_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
-                tray_added: false,
-                tray_badge: false,
-                tray_tip: String::new(),
-                exiting: false,
                 track_leave: false,
             });
             if let Err(e) = boxed_state.refresh_data() {
                 message_box_error(&format!("读取待审提案失败：\n{e}"), "PersonalAI · 启动失败", null_mut());
                 return;
-            }
-            if let Err(e) = boxed_state.add_tray() {
-                log_line(&format!("add tray failed: {e}"));
-                message_box_error(&format!("托盘图标添加失败：\n{e}\n窗口仍会打开，但关闭后会退出而不是留在托盘。"), "PersonalAI · 托盘不可用", hwnd);
             }
             let state_ptr = Box::into_raw(boxed_state);
             APP.store(state_ptr, Ordering::SeqCst);
@@ -2118,5 +1958,5 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("personalai-tray is a Windows-only M1b prototype.");
+    eprintln!("personalai-notebook is a Windows-only native notebook.");
 }

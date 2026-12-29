@@ -75,7 +75,7 @@ AI client (DSH / Codex / Claude Code / Antigravity)
 personalai-core.exe  ──Rust core──  encrypted SQLite commit store
         ▲                               + in-memory FTS5 CJK index
         │  local settings / review UI / auto recall
-DSH plugin (packages/dsh-plugin)      or the experimental Windows tray app
+DSH plugin (packages/dsh-plugin)      or the on-demand native Windows notebook window
 ```
 
 - **One store, one transaction boundary.** Records, versions, proposals, audit metadata, and settings live in the same encrypted SQLite database. A change commits in a single transaction; there are no scattered Markdown truth files or cross-file rename dances. SQLite WAL handles crash recovery.
@@ -93,7 +93,7 @@ DPAPI protects vault files at rest against other OS accounts and offline disk ac
 ## Repository layout
 
 ```text
-src/                 Rust core, crypto, stdio MCP server, owner CLI, DPAPI wrapper, experimental tray
+src/                 Rust core, crypto, stdio MCP server, owner CLI, DPAPI wrapper, on-demand native notebook window
 examples/bench.rs    small in-memory FTS benchmark example
 packages/dsh-plugin/ DSH bundle: settings notebook UI, recall injection, host adapter
 docs/clients/        connection templates
@@ -177,7 +177,7 @@ Agent-authenticated helpers used by the plugin are also available: `search $Vaul
 
 ## Connect from MCP clients
 
-The core exposes nine agent-facing MCP tools over newline-delimited JSON-RPC 2.0 on stdio:
+The core exposes ten agent-facing MCP tools over newline-delimited JSON-RPC 2.0 on stdio:
 
 | Tool | Purpose |
 |---|---|
@@ -190,8 +190,9 @@ The core exposes nine agent-facing MCP tools over newline-delimited JSON-RPC 2.0
 | `propose_memory_update` | Propose a new memory, an update, or a forget request |
 | `remember_memory` | Record an ordinary work memory directly; Core forces `unverified` trust and the authenticated agent as author, and it is immediately searchable |
 | `withdraw_proposal` | Withdraw a pending proposal owned by this agent before the owner reviews it |
+| `open_notebook` | Bring up the local notebook window only when the owner explicitly asks to see it; takes no arguments and neither reads nor changes memories |
 
-Agent-facing tools never include approve, reject, edit, export, delete, or purge. The server identifies the caller by the per-agent token from `PAI_AGENT_TOKEN` (never by an agent name supplied in tool arguments). All nine tools are listed to an authenticated agent; every call enforces the token identity's granted sensitivity levels and ownership. `remember_memory` accepts only `work_experience` / `project_decision` / `recent_happenings` and `work` / `personal`; Core force-writes trust, author, version and timestamps. `about_owner`, private tiers, and all edits, deletions and forget requests still go through `propose_memory_update` and the owner's decision. The owner can later verify a self-record; that sets confirmed trust but preserves its AI author.
+Agent-facing tools never include approve, reject, edit, export, delete, or purge. The server identifies the caller by the per-agent token from `PAI_AGENT_TOKEN` (never by an agent name supplied in tool arguments). All ten tools are listed to an authenticated agent; every call enforces the token identity's granted sensitivity levels and ownership. `remember_memory` accepts only `work_experience` / `project_decision` / `recent_happenings` and `work` / `personal`; Core force-writes trust, author, version and timestamps. `about_owner`, private tiers, and all edits, deletions and forget requests still go through `propose_memory_update` and the owner's decision. The owner can later verify a self-record; that sets confirmed trust but preserves its AI author. `open_notebook` only launches the local visual window on demand: it accepts no path or content arguments and returns no memories to the AI.
 
 ## DSH plugin
 
@@ -215,12 +216,12 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 - Stdio MCP handshake, tool listing, propose → owner review → approve/reject flow, read tools, withdraw.
 - DSH plugin: settings notebook UI, automatic recall, pending review decisions, confirmed-memory editor, plaintext export, and local diagnostics.
 - Direct AI work-memory notes: `remember_memory` is immediately searchable but stays `unverified`; the settings page shows an amber "AI 自记 · 未核验" badge and a **核验** button. Owner verification preserves the original AI author.
-- Experimental native Windows notebook window (`src/bin/personalai_tray.rs`, separate from the core quick-start): run from the repo root with `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` (it needs the bundled `assets/` icons). The window was manually checked against the production vault across its five notebooks: **Pending review** (before/after diff with approve/reject), and **About you / Work experience / Projects & decisions / Recent happenings** (search, record text, tags, local dates, and trust badges). It is a native read-and-review surface; editing stays in the settings page or CLI. Tray residency and the tray menu are not verified in the current development session; when the icon cannot register, closing the window exits it without touching the vault.
+- Native Windows notebook window (`src/bin/personalai_notebook.rs`, separate from the core quick-start): run from the repo root with `cargo run --release --bin personalai-notebook -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` (it needs the bundled `assets/` icons). Its five notebooks were manually checked against the production vault: **Pending review** (before/after diff with approve/reject), and **About you / Work experience / Projects & decisions / Recent happenings** (search, record text, tags, local dates, and trust badges). It is a native read-and-review surface; editing stays in the settings page or CLI. The window is now on demand: the owner can ask an AI to call the `open_notebook` MCP tool (which brings an existing window to the front), or launch it directly. There is no tray residency; **closing the window exits it and clears the in-memory plaintext index**. This tray-free revision compiles and passes unit tests; its visual regression has not yet been checked by hand.
 
 **Useful next steps**
 
 - M1 polish: installer-style setup, easier manual setup for DSH, submit the public marketplace entry after the new-repository age requirement is met.
-- Verify Codex, Claude Code, and Antigravity templates end-to-end (not yet tested).
+- Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and Markdown round-trip import.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.
 - Optional embeddings **in memory only**, configurable and off by default, for semantic recall.
