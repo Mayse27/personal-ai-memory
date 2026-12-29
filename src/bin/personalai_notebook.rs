@@ -30,7 +30,7 @@ mod win {
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
         CreateRoundRectRgn, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint,
         InvalidateRect, LineTo, MoveToEx, RestoreDC, RoundRect, SaveDC, ScreenToClient, SelectObject,
-        SetBkMode, SetTextColor, SetWindowRgn, UpdateWindow, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
+        SetBkColor, SetBkMode, SetTextColor, SetWindowRgn, UpdateWindow, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
         DT_CALCRECT, DT_CENTER, DT_EDITCONTROL, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
         DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL, FW_SEMIBOLD, HDC, HFONT,
         HGDIOBJ, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
@@ -51,15 +51,24 @@ mod win {
         CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW, DI_NORMAL, HTCAPTION, HTCLIENT, IDC_ARROW,
         IDI_APPLICATION, IMAGE_ICON, LR_LOADFROMFILE, MB_DEFBUTTON2, MB_ICONERROR,
         MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, IDYES, SM_CXSMICON,
-        SM_CYSMICON, SPI_GETWORKAREA, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE, WM_DESTROY,
+        SM_CYSMICON, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE, WM_DESTROY,
         WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_SETICON, WM_TIMER, WNDCLASSEXW,
-        WS_POPUP,
+        WS_CHILD, WS_POPUP, ES_AUTOHSCROLL, ES_LEFT,
     };
 
     const APP_TITLE: &str = "PersonalAI 小本本 · 本地加密记忆";
     const WINDOW_CLASS: &str = "PersonalAINotebookWindow";
     const TIMER_POLL: usize = 1;
     const MUTEX_NAME: &str = "Local\\PersonalAI.Notebook.M1b";
+    const SEARCH_EDIT_ID: usize = 0x4A01;
+    const WM_COMMAND_MSG: u32 = 0x0111;
+    const WM_CTLCOLOREDIT_MSG: u32 = 0x0133;
+    const EN_CHANGE_NOTIFY: usize = 0x0300;
+    const EM_SETCUEBANNER_MSG: u32 = 0x1501;
+    const EDIT_GETTEXT_MSG: u32 = 0x000D;
+    const EDIT_GETTEXTLENGTH_MSG: u32 = 0x000E;
+    const EDIT_SETTEXT_MSG: u32 = 0x000C;
+    const EDIT_SETFONT_MSG: u32 = 0x0030;
 
     static APP: AtomicPtr<AppState> = AtomicPtr::new(null_mut());
 
@@ -158,6 +167,7 @@ mod win {
         Reject(String),
         Tab(Tab),
         Record(String),
+        ClearSearch,
         Close,
         Export,
         OpenFolder,
@@ -215,11 +225,72 @@ mod win {
         detail_rect: RECT,
         viewport_top: i32,
         viewport_bottom: i32,
+        search_edit: HWND,
+        search_font: HFONT,
+        search_bg: windows_sys::Win32::Graphics::Gdi::HBRUSH,
+        search_text: String,
+        search_rect: RECT,
         buttons: Vec<Button>,
         hover: Option<HoverKey>,
         notice: Option<Notice>,
         close_rect: RECT,
         track_leave: bool,
+    }
+
+    fn search_terms(query: &str) -> Vec<String> {
+        query.split_whitespace().map(|term| term.to_lowercase()).filter(|term| !term.is_empty()).collect()
+    }
+
+    fn matches_search(haystack: &str, terms: &[String]) -> bool {
+        if terms.is_empty() {
+            return true;
+        }
+        let lower = haystack.to_lowercase();
+        terms.iter().all(|term| lower.contains(term))
+    }
+
+    fn record_matches_search(rec: &MemoryRecord, terms: &[String]) -> bool {
+        if terms.is_empty() {
+            return true;
+        }
+        let mut hay = String::new();
+        hay.push_str(&rec.title);
+        hay.push('\n');
+        hay.push_str(&rec.body);
+        hay.push('\n');
+        hay.push_str(&rec.project);
+        for tag in &rec.tags {
+            hay.push('\n');
+            hay.push('#');
+            hay.push_str(tag);
+        }
+        matches_search(&hay, terms)
+    }
+
+    fn set_search_edit_text(edit: HWND, text: &str) {
+        if edit.is_null() {
+            return;
+        }
+        let buf = wide(text);
+        unsafe {
+            SendMessageW(edit, EDIT_SETTEXT_MSG, 0, buf.as_ptr() as LPARAM);
+        }
+    }
+
+    fn read_search_edit_text(edit: HWND) -> String {
+        if edit.is_null() {
+            return String::new();
+        }
+        unsafe {
+            let len = SendMessageW(edit, EDIT_GETTEXTLENGTH_MSG, 0, 0);
+            if len <= 0 {
+                return String::new();
+            }
+            let mut buf = vec![0u16; len as usize + 1];
+            SendMessageW(edit, EDIT_GETTEXT_MSG, buf.len(), buf.as_mut_ptr() as LPARAM);
+            let end = buf.iter().position(|&ch| ch == 0).unwrap_or(buf.len());
+            String::from_utf16_lossy(&buf[..end])
+        }
     }
 
     impl AppState {
@@ -238,10 +309,11 @@ mod win {
             if !self.active_tab.is_notebook() {
                 return Vec::new();
             }
+            let terms = search_terms(&self.search_text);
             self.records
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| Tab::from_category(&r.category) == self.active_tab)
+                .filter(|(_, r)| Tab::from_category(&r.category) == self.active_tab && record_matches_search(r, &terms))
                 .map(|(i, _)| i)
                 .collect()
         }
@@ -265,11 +337,44 @@ mod win {
             }
         }
 
+        fn sync_search_visibility(&self) {
+            if self.search_edit.is_null() {
+                return;
+            }
+            let show = self.active_tab.is_notebook() && self.tab_count(self.active_tab) > 0;
+            unsafe {
+                ShowWindow(self.search_edit, if show { SW_SHOW } else { SW_HIDE });
+            }
+        }
+
+        fn on_search_changed(&mut self, text: String) {
+            if self.search_text == text {
+                return;
+            }
+            self.search_text = text;
+            self.hover = None;
+            self.list_scroll = 0;
+            self.detail_scroll = 0;
+            let visible = self.visible_indices();
+            let still_visible = self
+                .selected_id
+                .as_deref()
+                .is_some_and(|id| visible.iter().any(|&idx| self.records[idx].id == id));
+            if !still_visible {
+                self.selected_id = visible.first().map(|&idx| self.records[idx].id.clone());
+            }
+            unsafe {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+        }
+
         fn switch_tab(&mut self, tab: Tab) {
             if self.active_tab == tab {
                 return;
             }
             self.active_tab = tab;
+            self.search_text.clear();
+            set_search_edit_text(self.search_edit, "");
             self.hover = None;
             self.scroll = 0;
             self.list_scroll = 0;
@@ -278,6 +383,7 @@ mod win {
             if tab.is_notebook() {
                 self.selected_id = self.visible_indices().first().map(|&i| self.records[i].id.clone());
             }
+            self.sync_search_visibility();
             unsafe {
                 InvalidateRect(self.hwnd, null(), 0);
             }
@@ -356,6 +462,7 @@ mod win {
             self.scroll = self.scroll.max(0);
             self.list_scroll = self.list_scroll.max(0);
             self.detail_scroll = self.detail_scroll.max(0);
+            self.sync_search_visibility();
             Ok(true)
         }
 
@@ -405,6 +512,7 @@ mod win {
                         HitKey::Close => Some(HoverKey::Close),
                         HitKey::Export => Some(HoverKey::Export),
                         HitKey::OpenFolder => Some(HoverKey::OpenFolder),
+                        HitKey::ClearSearch => None,
                     };
                 }
             }
@@ -491,6 +599,7 @@ mod win {
                 HitKey::Close => "close".into(),
                 HitKey::Export => "export".into(),
                 HitKey::OpenFolder => "open-folder".into(),
+                HitKey::ClearSearch => "clear-search".into(),
             };
             log_line(&format!("click {label}"));
             match key {
@@ -504,6 +613,10 @@ mod win {
                 HitKey::Export => self.export_plaintext(),
                 HitKey::Approve(id) => self.decide(&id, true),
                 HitKey::Reject(id) => self.decide(&id, false),
+                HitKey::ClearSearch => {
+                    set_search_edit_text(self.search_edit, "");
+                    self.on_search_changed(String::new());
+                }
             }
             unsafe {
                 InvalidateRect(self.hwnd, null(), 0);
@@ -609,6 +722,12 @@ mod win {
                 }
                 if !self.icon_normal.is_null() {
                     DestroyIcon(self.icon_normal);
+                }
+                if !self.search_font.is_null() {
+                    DeleteObject(self.search_font as HGDIOBJ);
+                }
+                if !self.search_bg.is_null() {
+                    DeleteObject(self.search_bg as HGDIOBJ);
                 }
             }
         }
@@ -1193,6 +1312,63 @@ mod win {
         }
     }
 
+    fn search_box_from_list(list: RECT, s: f32) -> RECT {
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        RECT {
+            left: list.left + m(12.0),
+            top: list.top + m(44.0),
+            right: list.right - m(12.0),
+            bottom: list.top + m(44.0) + m(36.0),
+        }
+    }
+
+    fn search_box_for_window(w: i32, h: i32, s: f32) -> RECT {
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let view_top = m(148.0) + m(68.0);
+        let view_bottom = h - m(50.0) - m(8.0);
+        let margin = m(26.0);
+        let gap = m(14.0);
+        let available_w = w - margin * 2 - gap;
+        let list_w = ((available_w as f32) * 0.34).round() as i32;
+        let list = RECT { left: margin, top: view_top, right: margin + list_w, bottom: view_bottom };
+        search_box_from_list(list, s)
+    }
+
+    unsafe fn paint_search_box(hdc: HDC, state: &mut AppState, tab: Tab, bounds: RECT) {
+        let s = state.scale;
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let has_query = !state.search_text.trim().is_empty();
+        boxed(
+            hdc,
+            bounds.left,
+            bounds.top,
+            bounds.right,
+            bounds.bottom,
+            m(10.0),
+            0xFFFFFF,
+            Some((if has_query { tab.accent() } else { 0xD4DFEB }, 1)),
+        );
+        if !has_query {
+            return;
+        }
+        // Native EDIT covers everything except this right-hand strip; draw and register its clear button.
+        let cx = bounds.right - m(19.0);
+        let cy = (bounds.top + bounds.bottom) / 2;
+        let d = m(4.3);
+        let pen = CreatePen(PS_SOLID, m(1.5).max(1), c(0x647D95));
+        let oldp = SelectObject(hdc, pen as HGDIOBJ);
+        MoveToEx(hdc, cx - d, cy - d, null_mut());
+        LineTo(hdc, cx + d, cy + d);
+        MoveToEx(hdc, cx + d, cy - d, null_mut());
+        LineTo(hdc, cx - d, cy + d);
+        SelectObject(hdc, oldp);
+        DeleteObject(pen as HGDIOBJ);
+        state.buttons.push(Button {
+            rect: RECT { left: bounds.right - m(34.0), top: bounds.top, right: bounds.right, bottom: bounds.bottom },
+            key: HitKey::ClearSearch,
+        });
+    }
+
     /// Draws the four confirmed notebooks as a list + full reading pane.
     /// Everything is read from the decrypted in-memory Vault; no plaintext touches disk.
     unsafe fn paint_notebook(
@@ -1208,8 +1384,10 @@ mod win {
         let margin = m(26.0);
         let visible = state.visible_indices();
         let tab = state.active_tab;
+        let total_in_tab = state.tab_count(tab);
+        let searching = !search_terms(&state.search_text).is_empty();
 
-        if visible.is_empty() {
+        if total_in_tab == 0 {
             state.list_rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             state.detail_rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             state.list_max_scroll = 0;
@@ -1243,13 +1421,22 @@ mod win {
         boxed(hdc, detail.left, detail.top, detail.right, detail.bottom, m(16.0), 0xFFFFFF, Some((0xE1EAF3, 1)));
 
         // ── left: confirmed records of the active notebook ──
+        let search_box = search_box_from_list(list, s);
+        state.search_rect = search_box;
+        paint_search_box(hdc, state, tab, search_box);
         let list_head = RECT { left: list.left + m(18.0), top: list.top + m(9.0), right: list.right - m(16.0), bottom: list.top + m(36.0) };
-        let count_label = format!("已确认 · {} 条", visible.len());
+        let count_label = if searching {
+            format!("找到 {} / {} 条", visible.len(), total_in_tab)
+        } else {
+            format!("已确认 · {} 条", total_in_tab)
+        };
         text_aligned(hdc, &count_label, list_head, f.meta_bold, tab.accent(), Align::Left);
-        let hint_rc = RECT { left: list.left + m(60.0), top: list.top + m(9.0), right: list.right - m(16.0), bottom: list.top + m(36.0) };
-        text_aligned(hdc, "点一下查看全文", hint_rc, f.meta, 0x8397AB, Align::Right);
+        if !searching {
+            let hint_rc = RECT { left: list.left + m(60.0), top: list.top + m(9.0), right: list.right - m(16.0), bottom: list.top + m(36.0) };
+            text_aligned(hdc, "点一下查看全文", hint_rc, f.meta, 0x8397AB, Align::Right);
+        }
 
-        let list_area_top = list.top + m(42.0);
+        let list_area_top = search_box.bottom + m(10.0);
         let list_area_bottom = list.bottom - m(8.0);
         let list_view_h = (list_area_bottom - list_area_top).max(0);
         let item_gap = m(8.0);
@@ -1307,10 +1494,27 @@ mod win {
             y += item_h + item_gap;
         }
         RestoreDC(hdc, saved);
+        if visible.is_empty() {
+            let empty_title_rc = RECT { left: list.left + m(12.0), top: list_area_top + m(34.0), right: list.right - m(12.0), bottom: list_area_top + m(68.0) };
+            text_aligned(hdc, "没有找到匹配的记录", empty_title_rc, f.card_title, 0x526B84, Align::Center);
+            let empty_sub_rc = RECT { left: list.left + m(12.0), top: list_area_top + m(72.0), right: list.right - m(12.0), bottom: list_area_top + m(98.0) };
+            text_aligned(hdc, "换个词，或者清空搜索", empty_sub_rc, f.meta, 0x8397AB, Align::Center);
+        }
         draw_scroll_thumb(hdc, list.right - m(11.0), list_area_top, list_view_h, total_list, lscroll, list_max, 0xB7C8DA, s);
         let _ = content_w;
 
         // ── right: full text of the selected record ──
+        if visible.is_empty() {
+            state.selected_id = None;
+            state.detail_max_scroll = 0;
+            state.detail_scroll = 0;
+            let center_y = detail.top + ((detail.bottom - detail.top) as f32 * 0.32) as i32;
+            let empty_title_rc = RECT { left: detail.left + m(28.0), top: center_y, right: detail.right - m(28.0), bottom: center_y + m(44.0) };
+            text_aligned(hdc, "没有找到匹配的记录", empty_title_rc, f.empty_title, 0x132B47, Align::Center);
+            let empty_sub_rc = RECT { left: detail.left + m(30.0), top: center_y + m(50.0), right: detail.right - m(30.0), bottom: center_y + m(112.0) };
+            text_aligned_multi(hdc, "换个关键词，或者点搜索框右边的「×」清空搜索再试试。", empty_sub_rc, f.body_small, 0x627C95);
+            return;
+        }
         let selected_idx = state
             .selected_id
             .as_deref()
@@ -1627,6 +1831,24 @@ mod win {
         let ptr = APP.load(Ordering::SeqCst);
         match msg {
             WM_ERASEBKGND => return 1,
+            WM_CTLCOLOREDIT_MSG => {
+                if !ptr.is_null() && lparam as HWND == (*ptr).search_edit {
+                    let hdc = wparam as HDC;
+                    SetBkColor(hdc, c(0xFFFFFF));
+                    SetTextColor(hdc, c(0x132940));
+                    return (*ptr).search_bg as LRESULT;
+                }
+            }
+            WM_COMMAND_MSG => {
+                let control_id = wparam & 0xffff;
+                let notify_code = (wparam >> 16) & 0xffff;
+                if !ptr.is_null() && control_id == SEARCH_EDIT_ID && notify_code == EN_CHANGE_NOTIFY {
+                    let state = &mut *ptr;
+                    let text = read_search_edit_text(state.search_edit);
+                    state.on_search_changed(text);
+                    return 0;
+                }
+            }
             WM_PAINT => {
                 if !ptr.is_null() {
                     let state = &mut *ptr;
@@ -1891,6 +2113,55 @@ mod win {
             let region = CreateRoundRectRgn(0, 0, ww + 1, wh + 1, radius * 2, radius * 2);
             SetWindowRgn(hwnd, region, 0 as windows_sys::Win32::Foundation::BOOL);
 
+            // The search box is a real EDIT child so typing, selection, IME and Ctrl+A all work natively.
+            // It is created hidden and only shown on a non-empty notebook tab.
+            let search_face = wide("Microsoft YaHei UI");
+            let search_font = CreateFontW(
+                -(12.5 * scale).round() as i32,
+                0,
+                0,
+                0,
+                FW_NORMAL as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                0,
+                0,
+                CLEARTYPE_QUALITY as u32,
+                0,
+                search_face.as_ptr(),
+            );
+            let search_bg = CreateSolidBrush(c(0xFFFFFF));
+            let edit_box = search_box_for_window(ww, wh, scale);
+            let em = |v: f32| -> i32 { (v * scale).round() as i32 };
+            let edit_class = wide("EDIT");
+            let edit_text = wide("");
+            let search_edit = CreateWindowExW(
+                0,
+                edit_class.as_ptr(),
+                edit_text.as_ptr(),
+                WS_CHILD | ES_LEFT as u32 | ES_AUTOHSCROLL as u32,
+                edit_box.left + em(10.0),
+                edit_box.top + em(6.0),
+                (edit_box.right - edit_box.left) - em(44.0),
+                (edit_box.bottom - edit_box.top) - em(12.0),
+                hwnd,
+                SEARCH_EDIT_ID as _,
+                hinst,
+                null(),
+            );
+            if search_edit.is_null() {
+                let err = GetLastError();
+                DeleteObject(search_font as HGDIOBJ);
+                DeleteObject(search_bg as HGDIOBJ);
+                message_box_error(&format!("创建搜索框失败（Win32 错误 {err}）。"), "PersonalAI · 启动失败", null_mut());
+                return;
+            }
+            SendMessageW(search_edit, EDIT_SETFONT_MSG, search_font as WPARAM, 1);
+            let cue = wide("搜索标题、正文、项目或标签…");
+            SendMessageW(search_edit, EM_SETCUEBANNER_MSG, 1, cue.as_ptr() as LPARAM);
+
             let mut boxed_state = Box::new(AppState {
                 hwnd,
                 vault,
@@ -1899,6 +2170,11 @@ mod win {
                 icon_big: icon_big_final,
                 icon_normal,
                 icon_big_px: actual_big.max(64),
+                search_edit,
+                search_font,
+                search_bg,
+                search_text: String::new(),
+                search_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
                 cards: Vec::new(),
                 records: Vec::new(),
                 integrity_ok: true,
@@ -1947,6 +2223,49 @@ mod win {
                 drop(Box::from_raw(ptr));
             }
             log_line("exited and locked");
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn sample_record() -> MemoryRecord {
+            MemoryRecord {
+                id: "rec_test".into(),
+                version: 1,
+                sensitivity: "work".into(),
+                status: "active".into(),
+                trust: "owner_confirmed".into(),
+                proposed_by: "dsh".into(),
+                recorded_at: "2026-12-29T00:00:00Z".into(),
+                updated_at: "2026-12-29T00:00:00Z".into(),
+                title: "Blue 蓝鲸的笔记本".into(),
+                body: "这是一条关于本地加密与检索的记忆。".into(),
+                project: "personal-ai-memory".into(),
+                tags: vec!["rust".into(), "搜索".into()],
+                category: "work_experience".into(),
+                deleted_at: None,
+            }
+        }
+
+        #[test]
+        fn search_terms_are_trimmed_and_case_insensitive() {
+            assert_eq!(search_terms("  Blue\t蓝鲸　加密 "), vec!["blue", "蓝鲸", "加密"]);
+            assert!(search_terms("   \t ").is_empty());
+        }
+
+        #[test]
+        fn record_search_covers_title_body_project_and_tags() {
+            let rec = sample_record();
+            assert!(record_matches_search(&rec, &search_terms("蓝鲸")));
+            assert!(record_matches_search(&rec, &search_terms("加密")));
+            assert!(record_matches_search(&rec, &search_terms("BLUE")));
+            assert!(record_matches_search(&rec, &search_terms("personal-ai")));
+            assert!(record_matches_search(&rec, &search_terms("#rust 搜索")));
+            assert!(record_matches_search(&rec, &search_terms("blue personal-ai-memory 笔记")));
+            assert!(!record_matches_search(&rec, &search_terms("blue 不存在")));
+            assert!(record_matches_search(&rec, &search_terms("   ")));
         }
     }
 }
