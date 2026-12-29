@@ -17,7 +17,7 @@
 
 ### 最省事：把这句话交给 AI
 
-把下面这段话发给能操作电脑的 AI（在 DSH 里新开一个对话就行）。它会判断你用的是哪个客户端，选对应的路，替你装好并验一遍：
+把下面这段话发给能操作电脑的 AI。它会判断你用的是哪个客户端，选对应的路，替你装好并验一遍：
 
 ```text
 请先读 https://github.com/Mayse27/personal-ai-memory 的 README.md「怎么安装」和 docs/安装指南.md，按我用的客户端替我把 Personal AI Memory 装好并验证。能用 DSH 插件就只装插件，不要下载 exe、不要配 MCP；如果我用 Codex、Claude Code 或 Antigravity，就用 Windows 安装包。别覆盖已有记忆库，密钥和 token 不要贴进对话。
