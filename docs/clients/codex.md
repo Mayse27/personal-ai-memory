@@ -1,6 +1,6 @@
 # Codex 连接模板
 
-> 本机已按此形态接入并验证：独立 `codex` token 能连上正式库、读到共享记忆，且不会注入 DSH 专属人设。Codex 不会像 DSH 插件那样自动注入召回；由模型在需要时调用 `get_profile`、`search_memory`、`get_context_pack` 或 `propose_memory_update`。
+> 本机已按此形态接入并验证：独立 `codex` token 能连上正式库、读到共享记忆，且不会注入 DSH 专属的召回层。Codex 不会像 DSH 插件那样自动注入召回；由模型在需要时调用 `get_profile`、`search_memory`、`get_context_pack` 或 `propose_memory_update`。
 
 1. 先按[主 README](../../README.md) 构建 Core、初始化库，并给 Codex 单独注册一个代理：
 

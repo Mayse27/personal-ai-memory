@@ -7,7 +7,7 @@
 <h1 align="center">Personal AI Memory · 多维记忆</h1>
 
 <p align="center"><strong>Local-first encrypted long-term memory for AI clients.</strong><br>
-Your profile, reusable work experience, projects and the trade-offs behind them, the AI persona you defined, and recent events — kept on your machine and shared only when you approve.</p>
+Your profile, reusable work experience, projects and the trade-offs behind them, and recent events — kept on your machine and shared only when you approve.</p>
 
 > **Status:** early technical preview (M0, Windows first). The Rust stdio MCP core and the DSH plugin are usable; the DSH marketplace listing is pending. Client templates for Codex, Claude Code, and Antigravity are included below, but only the DSH plugin integration has been verified end-to-end so far.
 
@@ -15,11 +15,13 @@ Your profile, reusable work experience, projects and the trade-offs behind them,
 
 Think of it as a **small locked notebook that belongs only to you**, there to help AI remember the few things worth carrying into the next chat.
 
-Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; how you got past that nasty build failure last time; why the last project dropped another option; and the persona you defined — "your name is Chaoyue, a cat-like whale maid who calls me master" — which turns back into polite customer-support voice in the next chat. This notebook keeps it all on your own computer. Your stable preferences, reusable work experience, projects and trade-offs, and the AI persona you approved are carried forward into another conversation: relevant memories surface when they matter, and **a persona you confirmed is present every time without waiting for a keyword match**.
+Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; how you got past that nasty build failure last time; why the last project dropped another option; and how to build on this particular machine. This notebook keeps those things on your own computer. Your stable preferences, reusable work experience, projects and trade-offs, and recent progress are carried forward into another conversation: relevant memories surface when they matter, and confirmed owner-profile essentials stay resident without waiting for a keyword match.
 
-It does not archive whole conversations or crawl your disk — only a small set of useful things. **Owner facts, AI persona, edits and deletions still require your approval.** Ordinary work memory can be recorded directly by an AI, but it is marked **unverified**: immediately searchable, yet not treated as something you confirmed.
+It does not archive whole conversations or crawl your disk — only a small set of useful things. **Owner facts, edits and deletions still require your approval.** Ordinary work memory can be recorded directly by an AI, but it is marked **unverified**: immediately searchable, yet not treated as something you confirmed.
 
-1. **Chat normally, ask it to remember.** Facts about you, persona, edits and deletions can only be submitted as a **pending note**. Ordinary work experience, project decisions, and recent progress belong to the direct `remember_memory` path: the AI may record them immediately, but they are labeled `unverified`.
+> **No AI persona storage and no character cards.** The notebook stores facts, experience and progress — not instructions about what role an AI should play, how it should address someone, or what tone to use. Recalled text is reference material, not a system instruction.
+
+1. **Chat normally, ask it to remember.** Facts about you, or edits and deletions, can only be submitted as a **pending note**. Ordinary work experience, project decisions, and recent progress belong to the direct `remember_memory` path: the AI may record them immediately, but they are labeled `unverified`.
 2. **Approvals still belong to you.** Pending proposals show up at the end of the latest reply and in DSH settings → Personal AI Memory → **Awaiting your review**. Unverified self-records get an amber badge and a one-click **核验 (Verify)** button; verifying marks the content as confirmed without pretending the AI was never the author.
 3. **Next time it comes along automatically.** Relevant memories are recalled into new conversations. Confirmed memories rank first; unverified ones are returned as clearly marked leads, not owner-established facts. Add, edit, or delete them yourself under **Remembered**; accidental deletes can be recovered from the recycle bin.
 
@@ -32,12 +34,9 @@ This table is for you, not a manual for the AI. You can simply talk normally and
 | `about_owner` | **About the owner** (stable facts and preferences about you) | "Give me the conclusion first, with concrete examples." "I take my coffee without sugar." |
 | `work_experience` | **Work experience** (reusable methods and lessons learned) | "On this machine, cargo's Schannel backend fails; a local HTTP mirror works." |
 | `project_decision` | **Projects and decisions** (what you built, how it turned out, and the trade-offs you chose) | "Built the Personal AI notebook: DSH review and auto-recall work; chose one encrypted SQLite store as the only commit point because multi-file commits could not be atomic." |
-| `agent_persona` | **AI persona** (the name, form of address, tone, personality, and boundaries you set for it) | "You are Chaoyue, a cat-like whale maid who came ashore; call me master, give the conclusion first and then act sweet, with a little temper of your own." |
 | `recent_happenings` | **Recently happening** (what is in progress, pending, or next) | "Waiting for the plugin marketplace listing to age past 24 hours." |
 
-**AI persona is a separate fifth category, added after the first four — think of it as a character card for other AI clients.** Write the name, form of address, tone, temperament, and boundaries as a short passage and tell the notebook "remember this in my AI persona", or let an AI propose it. **Only an `agent_persona` record you approve takes effect.** It is wrapped in its own resident `<personalai_persona>` envelope ahead of ordinary recall, so it travels with every conversation without relying on keyword hits. Unapproved proposals, private / restricted records, and unauthorised agents never receive it. It shares a hard 30% resident budget with the owner-profile core layer, with persona first; overlong content is truncated with a notice instead of squeezing out other relevant memories.
-
-Keep the card short and stable: no secrets, private details, or rules that only make sense in one client. When you switch to Codex or Claude Code, that client sees only the approved card — not the original client's whole system prompt.
+Old AI-persona records left by earlier builds are hidden from search, recall, export and review; the owner can permanently purge them through the local recycle bin. For identity or speaking style, use each client's native configuration — this notebook does not manage it.
 
 Sensitivity: `work` / `personal` may be read by AI agents only within the levels you granted; `private` / `restricted` are owner-only and never recalled or returned to an AI. AI can only raise sensitivity from `work` to `personal` in a proposal — it cannot mark something `private` / `restricted` or lower a level. **AI proposes; you decide.** It can never approve, edit confirmed memories, export, or delete.
 
@@ -138,7 +137,7 @@ Then point your client at the core. Full templates: [DSH plugin](packages/dsh-pl
 
 ### Owner CLI cheat sheet
 
-The owner CLI edits records locally. AI agents use MCP; they do not receive these commands. `owner-add` and `owner-update` read one `RecordInput` JSON object from stdin. `category` is one of the five categories above; `sensitivity` defaults to `personal`; `project` and `tags` are optional. Unknown fields are rejected.
+The owner CLI edits records locally. AI agents use MCP; they do not receive these commands. `owner-add` and `owner-update` read one `RecordInput` JSON object from stdin. `category` is one of the four categories above; `sensitivity` defaults to `personal`; `project` and `tags` are optional. Unknown fields are rejected.
 
 ```powershell
 $Core = Join-Path $env:LOCALAPPDATA 'PersonalAI\personalai-core.exe'
@@ -192,7 +191,7 @@ The core exposes nine agent-facing MCP tools over newline-delimited JSON-RPC 2.0
 | `remember_memory` | Record an ordinary work memory directly; Core forces `unverified` trust and the authenticated agent as author, and it is immediately searchable |
 | `withdraw_proposal` | Withdraw a pending proposal owned by this agent before the owner reviews it |
 
-Agent-facing tools never include approve, reject, edit, export, delete, or purge. The server identifies the caller by the per-agent token from `PAI_AGENT_TOKEN` (never by an agent name supplied in tool arguments). All nine tools are listed to an authenticated agent; every call enforces the token identity's granted sensitivity levels and ownership. `remember_memory` accepts only `work_experience` / `project_decision` / `recent_happenings` and `work` / `personal`; Core force-writes trust, author, version and timestamps. `about_owner`, `agent_persona`, private tiers, and all edits, deletions and forget requests still go through `propose_memory_update` and the owner's decision. The owner can later verify a self-record; that sets confirmed trust but preserves its AI author.
+Agent-facing tools never include approve, reject, edit, export, delete, or purge. The server identifies the caller by the per-agent token from `PAI_AGENT_TOKEN` (never by an agent name supplied in tool arguments). All nine tools are listed to an authenticated agent; every call enforces the token identity's granted sensitivity levels and ownership. `remember_memory` accepts only `work_experience` / `project_decision` / `recent_happenings` and `work` / `personal`; Core force-writes trust, author, version and timestamps. `about_owner`, private tiers, and all edits, deletions and forget requests still go through `propose_memory_update` and the owner's decision. The owner can later verify a self-record; that sets confirmed trust but preserves its AI author.
 
 ## DSH plugin
 
@@ -212,7 +211,7 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 
 - Rust core: encrypted vault create/unlock, record add/edit/trash/restore/purge, version history, proposals, metadata-only audit chain, verification, and plaintext Markdown export.
 - Memory recall/search with CJK bigram FTS5 in memory; sensitivity enforcement, per-agent tokens, owner-only governance.
-- Five memory categories, including a dedicated `agent_persona` (AI persona) partition. Only an owner-approved persona enters the resident envelope; it shares the 30% recall budget with owner-profile core records, persona first. Unapproved, private / restricted, or ungranted records are never injected.
+- Four memory categories: about the owner, work experience, projects and decisions, and recent happenings. Only confirmed, non-private owner-profile records enter the resident core layer, capped at 30% of the recall budget. Unconfirmed, private / restricted, or ungranted records are never injected. Legacy AI-persona records are retired and quarantined.
 - Stdio MCP handshake, tool listing, propose → owner review → approve/reject flow, read tools, withdraw.
 - DSH plugin: settings notebook UI, automatic recall, pending review decisions, confirmed-memory editor, plaintext export, and local diagnostics.
 - Direct AI work-memory notes: `remember_memory` is immediately searchable but stays `unverified`; the settings page shows an amber "AI 自记 · 未核验" badge and a **核验** button. Owner verification preserves the original AI author.

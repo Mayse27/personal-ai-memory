@@ -1,6 +1,6 @@
 # Claude Code 连接模板
 
-> 本机已按此形态接入并验证：独立 `claude-code` token 能连上正式库、读到共享记忆，且不会注入 DSH 专属人设。Claude Code 不会自动收到 DSH 插件的召回层；它通过下面的 MCP 工具按需读取授权记忆和提交提议。
+> 本机已按此形态接入并验证：独立 `claude-code` token 能连上正式库、读到共享记忆，且不会注入 DSH 专属的召回层。Claude Code 不会自动收到 DSH 插件的召回层；它通过下面的 MCP 工具按需读取授权记忆和提交提议。
 
 1. 按[主 README](../../README.md) 构建 Core、初始化库，并给 Claude Code 注册独立代理：
 

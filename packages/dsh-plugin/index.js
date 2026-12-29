@@ -28,7 +28,7 @@ export const MEMORY_SKILL_CONTENT = `# Personal AI 小本本
 - 同一件事别反复记；先用 search_memory 或 get_project_context 查有没有。主人明确说「记一下」且内容属于工作记忆时直接记，别先反问要不要提案。
 
 ## 仍然只能提案：propose_memory_update
-- about_owner、agent_persona 只能用提案等主人确认；private / restricted 不能直接记。
+- about_owner 只能用提案等主人确认；private / restricted 不能直接记。
 - 修改已有记忆、请求遗忘或删除也走提案，批准前不生效。别自己声称已经改好、核验过或删掉了。
 
 ## 召回与边界
@@ -235,8 +235,6 @@ export function apply(ctx, config = {}) {
           query_chars: query.length,
           epoch: pack.epoch,
           used_chars: pack.used_chars,
-          persona_items: pack.persona_items ?? 0,
-          persona_used_chars: pack.persona_used_chars ?? 0,
           core_items: pack.core_items,
           relevant_items: pack.relevant_items,
           omitted_items: pack.omitted_items,
@@ -294,7 +292,7 @@ export function apply(ctx, config = {}) {
     return { ok: true, count: match ? Number(match[1]) : null, out_dir: outDir };
   }
 
-  const CATEGORIES = new Set(['about_owner', 'work_experience', 'project_decision', 'agent_persona', 'recent_happenings']);
+  const CATEGORIES = new Set(['about_owner', 'work_experience', 'project_decision', 'recent_happenings']);
   const SENSITIVITIES = new Set(['work', 'personal', 'private', 'restricted']);
   function recordInput(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, '内容格式不对');
@@ -400,7 +398,7 @@ export function apply(ctx, config = {}) {
   if (skills && typeof skills.register === 'function') {
     ctx.effect(() => skills.register({
       name: MEMORY_SKILL_NAME,
-      description: 'Personal AI 小本本：查已有记忆；普通工作记忆用 remember_memory 直接记下（标为未核验），关于主人或 AI 人设、修改与删除仍走提案等主人确认。',
+      description: 'Personal AI 小本本：查已有记忆；普通工作记忆用 remember_memory 直接记下（标为未核验），关于主人、修改与删除仍走提案等主人确认。',
       whenToUse: '当主人让你「记住 / 记一下 / 以后别忘了」，或你刚完成一段工作、得到可复用的经验、项目决策、重要进展，需要保存到 Personal AI 小本本时加载。',
       invocation: { modelInvocable: true, userInvocable: true },
       source: 'runtime',
