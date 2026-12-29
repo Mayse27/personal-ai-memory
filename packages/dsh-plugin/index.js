@@ -5,10 +5,11 @@
  * fixed-command bridge to the Rust core. It never accepts an executable, vault
  * path, export path or arbitrary argument from the browser.
  */
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const inject = ['webServer'];
 
@@ -176,17 +177,71 @@ function sameOrigin(req) {
   }
 }
 
+/**
+ * A DSH-only install has no separate installer to prepare the local vault.
+ * The bundle ships the same core binary; on first start we create a fresh
+ * vault if absent and register one DSH agent without ever printing its token.
+ * Existing vaults are opened as-is, and an explicitly configured token wins.
+ */
+function localDshToken(corePath, vaultDir, tokenPath, log) {
+  try {
+    const saved = readFileSync(tokenPath, 'utf8').trim();
+    if (/^[0-9a-f]{32,128}$/i.test(saved)) return saved;
+  } catch { /* first start or an explicitly configured token */ }
+  const run = (args) => spawnSync(corePath, args, {
+    windowsHide: true, encoding: 'utf8', timeout: 30000, env: process.env,
+  });
+  const dbPath = path.join(vaultDir, 'vault.db');
+  if (!existsSync(dbPath)) {
+    if (existsSync(vaultDir) && readdirSync(vaultDir).length > 0) {
+      log?.warn?.('[personalai-dsh] vault directory is non-empty but has no vault.db; refusing to initialise over it');
+      return '';
+    }
+    mkdirSync(vaultDir, { recursive: true });
+    const init = run(['init', vaultDir]);
+    if (init.status !== 0) {
+      log?.warn?.(`[personalai-dsh] vault setup failed: ${String(init.stderr || init.stdout || init.error || '').trim().slice(0, 500)}`);
+      return '';
+    }
+  }
+  let added = run(['add-agent', vaultDir, 'dsh-plugin', 'work,personal']);
+  if (added.status !== 0 && /already exists/i.test(String(added.stderr || added.stdout || ''))) {
+    added = run(['add-agent', vaultDir, `dsh-plugin-${Date.now().toString(36)}`, 'work,personal']);
+  }
+  if (added.status !== 0) {
+    log?.warn?.(`[personalai-dsh] local DSH agent setup failed: ${String(added.stderr || added.stdout || added.error || '').trim().slice(0, 500)}`);
+    return '';
+  }
+  const match = /AGENT TOKEN[^\n]*\n\s*([0-9a-f]{32,128})/i.exec(String(added.stdout || ''));
+  if (!match) {
+    log?.warn?.('[personalai-dsh] local DSH agent token was not readable from core output');
+    return '';
+  }
+  try {
+    writeFileSync(tokenPath, `${match[1]}\n`, { encoding: 'utf8', mode: 0o600 });
+  } catch (error) {
+    log?.warn?.(`[personalai-dsh] could not persist the local DSH token: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return match[1];
+}
+
 export function apply(ctx, config = {}) {
   const cfg = config && typeof config === 'object' ? config : {};
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const corePath = path.resolve(String(cfg.corePath || process.env.PERSONALAI_CORE_EXE || path.join(localAppData, 'PersonalAI', 'personalai-core.exe')));
+  const bundledCore = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'personalai-core.exe');
+  const corePath = path.resolve(String(cfg.corePath || process.env.PERSONALAI_CORE_EXE
+    || (existsSync(bundledCore) ? bundledCore : path.join(localAppData, 'PersonalAI', 'personalai-core.exe'))));
   const vaultDir = path.resolve(String(cfg.vaultDir || process.env.PERSONALAI_VAULT_DIR || path.join(localAppData, 'PersonalAI', 'vault')));
   const demo = cfg.demo === true;
   const exportRoot = path.resolve(String(cfg.exportDir || path.join(path.dirname(vaultDir), 'exports')));
-  const agentToken = typeof cfg.agentToken === 'string' ? cfg.agentToken.trim() : '';
+  let agentToken = typeof cfg.agentToken === 'string' ? cfg.agentToken.trim() : '';
   const configuredBudget = Number.isInteger(cfg.recallBudget) ? cfg.recallBudget : 6000;
   const recallBudget = Math.max(1000, Math.min(48000, configuredBudget));
   const autoRecallRequested = cfg.autoRecall !== false;
+  const provisioned = !agentToken && !demo && existsSync(corePath)
+    ? localDshToken(corePath, vaultDir, path.join(vaultDir, '.dsh-agent.token'), ctx.logger)
+    : '';
+  if (!agentToken && provisioned) agentToken = provisioned;
   const autoRecall = autoRecallRequested && Boolean(agentToken) && typeof ctx.on === 'function';
   const recallDiagnostics = {
     enabled: autoRecall,

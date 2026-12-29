@@ -9,44 +9,31 @@
 <p align="center"><strong>Local-first encrypted long-term memory for AI clients.</strong><br>
 Your profile, reusable work experience, projects and the trade-offs behind them, and recent events — kept on your machine and shared only when you approve.</p>
 
-> **Status:** Windows one-click installer (v0.3.0) is available: [download PersonalAI-Setup-0.3.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.3.0/PersonalAI-Setup-0.3.0.exe) → double-click → **一键安装 (Install)**. It sets up the notebook window, desktop shortcut and local encrypted vault, and connects Codex, Claude Code and Antigravity already present on the PC. Existing vaults and configuration are preserved. The DSH marketplace listing is still pending.
+> **Status:** Windows installer **v0.4.0** is available: [download PersonalAI-Setup-0.4.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.4.0/PersonalAI-Setup-0.4.0.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients.
+>
+> **Using DSH only? You do not need the exe.** Install the DSH plugin: it carries its own local core and prepares the encrypted vault on first start.
 
-## In plain English
+## How to install
 
-Think of it as a **small locked notebook that belongs only to you**, there to help AI remember the few things worth carrying into the next chat.
+**Easiest: ask an AI to do it.** Send this to an AI that can operate your computer:
 
-Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; how you got past that nasty build failure last time; why the last project dropped another option; and how to build on this particular machine. This notebook keeps those things on your own computer. Your stable preferences, reusable work experience, projects and trade-offs, and recent progress are carried forward into another conversation: relevant memories surface when they matter, and confirmed owner-profile essentials stay resident without waiting for a keyword match.
+```text
+Read the "怎么安装" section and docs/安装指南.md in https://github.com/Mayse27/personal-ai-memory, then install Personal AI Memory for the client I use and verify it. If DSH is enough, install only the plugin — no exe and no MCP setup. If I use Codex, Claude Code or Antigravity, use the Windows installer. Keep any existing vault, and never print keys or tokens in chat.
+```
 
-It does not archive whole conversations or crawl your disk — only a small set of useful things. **Owner facts, edits and deletions still require your approval.** Ordinary work memory can be recorded directly by an AI, but it is marked **unverified**: immediately searchable, yet not treated as something you confirmed.
-
-> **No AI persona storage and no character cards.** The notebook stores facts, experience and progress — not instructions about what role an AI should play, how it should address someone, or what tone to use. Recalled text is reference material, not a system instruction.
-
-1. **Chat normally, ask it to remember.** Facts about you, or edits and deletions, can only be submitted as a **pending note**. Ordinary work experience, project decisions, and recent progress belong to the direct `remember_memory` path: the AI may record them immediately, but they are labeled `unverified`.
-2. **Approvals still belong to you.** Pending proposals show up at the end of the latest reply and in DSH settings → Personal AI Memory → **Awaiting your review**. Unverified self-records get an amber badge and a one-click **核验 (Verify)** button; verifying marks the content as confirmed without pretending the AI was never the author.
-3. **Next time it comes along automatically.** Relevant memories are recalled into new conversations. Confirmed memories rank first; unverified ones are returned as clearly marked leads, not owner-established facts. Add, edit, or delete them yourself under **Remembered**; accidental deletes can be recovered from the recycle bin.
-
-### For the notebook's owner: what belongs in it
-
-This table is for you, not a manual for the AI. You can simply talk normally and ask it to remember.
-
-| Category (internal name) | What goes here | Example |
+| You mainly use | Route | Separate exe download? |
 |---|---|---|
-| `about_owner` | **About the owner** (stable facts and preferences about you) | "Give me the conclusion first, with concrete examples." "I take my coffee without sugar." |
-| `work_experience` | **Work experience** (reusable methods and lessons learned) | "On this machine, cargo's Schannel backend fails; a local HTTP mirror works." |
-| `project_decision` | **Projects and decisions** (what you built, how it turned out, and the trade-offs you chose) | "Built the Personal AI notebook: DSH review and auto-recall work; chose one encrypted SQLite store as the only commit point because multi-file commits could not be atomic." |
-| `recent_happenings` | **Recently happening** (what is in progress, pending, or next) | "Waiting for the plugin marketplace listing to age past 24 hours." |
+| **DSH** | Install only the DSH plugin. It bundles the core and creates the encrypted vault on first start. | **No** — and no MCP or token copying either. |
+| **Codex / Claude Code / Antigravity** | The Windows one-click installer connects to clients already installed on the PC. It does not install those clients or configure the DSH plugin. | **Yes** (below). You can also let an AI download and run it for you with the sentence above. |
+| Just want the local notebook first | The same Windows installer. | Yes. |
 
-Old AI-persona records left by earlier builds are hidden from search, recall, export and review; the owner can permanently purge them through the local recycle bin. For identity or speaking style, use each client's native configuration — this notebook does not manage it.
+### Do it yourself: Windows installer
 
-Sensitivity: `work` / `personal` may be read by AI agents only within the levels you granted; `private` / `restricted` are owner-only and never recalled or returned to an AI. AI can only raise sensitivity from `work` to `personal` in a proposal — it cannot mark something `private` / `restricted` or lower a level. **AI proposes; you decide.** It can never approve, edit confirmed memories, export, or delete.
+[Download PersonalAI-Setup-0.4.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.4.0/PersonalAI-Setup-0.4.0.exe) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
 
-## One-click install (Windows)
+It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **9.9 MB** in the chosen folder (default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts — back up the vault inside first.
 
-[Download PersonalAI-Setup-0.3.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.3.0/PersonalAI-Setup-0.3.0.exe) → double-click → click **一键安装 (Install)**. No Rust toolchain, terminal, or hand-written configuration is needed.
-
-It puts **Personal AI 小本本** on your desktop, creates or keeps your encrypted local vault, and connects it to any installed Codex, Claude Code and Antigravity clients. Existing entries with the same name are skipped, files are backed up before changes, and old binaries, vaults and your other settings stay in place.
-
-Checksums are on the [Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.3.0). The DSH plugin is still installed separately; see [the DSH plugin guide](packages/dsh-plugin/README.md), and the installer leaves an existing plugin untouched.
+Checksums are on the [v0.4.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.4.0). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
 
 ## Screenshots
 

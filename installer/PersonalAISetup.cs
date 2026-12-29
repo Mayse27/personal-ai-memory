@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -13,8 +14,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Personal AI 小本本 · 安装程序")]
 [assembly: AssemblyProduct("Personal AI Memory")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 namespace PersonalAISetup
 {
@@ -33,11 +34,13 @@ namespace PersonalAISetup
     {
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern bool DestroyIcon(IntPtr hIcon);
     }
 
     internal sealed class Installer
     {
-        public const string ProductVersion = "0.3.0";
+        public const string ProductVersion = "0.4.0";
         public const string ServerName = "personal-ai-memory";
         private readonly Options o;
         private readonly JavaScriptSerializer ser = new JavaScriptSerializer();
@@ -393,6 +396,40 @@ namespace PersonalAISetup
             }
         }
 
+        public static long CountFreshFootprint(Assembly asm)
+        {
+            // Two binaries + the icon + the empty encrypted vault created by `init`.
+            long bytes = Gunzip(asm, "core.gz").LongLength
+                       + Gunzip(asm, "notebook.gz").LongLength
+                       + 53248L;
+            using (Stream icon = asm.GetManifestResourceStream("personalai.ico"))
+            {
+                if (icon != null) bytes += icon.Length;
+            }
+            return bytes;
+        }
+
+        public static string FormatSize(long bytes)
+        {
+            return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+        }
+
+        private static long DirectoryBytes(string path)
+        {
+            long total = 0;
+            try
+            {
+                string[] files = Directory.GetFiles(path, "*", SearchOption.AllDirectories);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    try { total += new FileInfo(files[i]).Length; }
+                    catch { }
+                }
+            }
+            catch { }
+            return total;
+        }
+
         public Dictionary<string, object> RunInstall()
         {
 #if DEBUG
@@ -458,6 +495,13 @@ namespace PersonalAISetup
                 }
                 Dbg("shortcuts done");
                 result["shortcuts"] = shortcuts;
+                long occupied = DirectoryBytes(o.AppDir);
+                for (int i = 0; i < shortcuts.Count; i++)
+                {
+                    try { occupied += new FileInfo(shortcuts[i]).Length; }
+                    catch { }
+                }
+                result["installed_bytes"] = occupied;
                 if (warnings.Count > 0) result["warnings"] = warnings;
                 result["ok"] = true;
                 result["finished_at"] = DateTime.Now.ToString("o");
@@ -484,113 +528,243 @@ namespace PersonalAISetup
         }
     }
 
+    internal sealed class ProgressLine : Control
+    {
+        private int value;
+        public int Value
+        {
+            get { return value; }
+            set { this.value = Math.Max(0, Math.Min(100, value)); Invalidate(); }
+        }
+        public ProgressLine()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            TabStop = false;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color track = Color.FromArgb(227, 232, 236);
+            Color fill = Color.FromArgb(32, 93, 122);
+            e.Graphics.Clear(track);
+            int width = (int)Math.Round(ClientSize.Width * (value / 100.0));
+            if (width > 0)
+            {
+                using (SolidBrush brush = new SolidBrush(fill))
+                    e.Graphics.FillRectangle(brush, 0, 0, width, ClientSize.Height);
+            }
+        }
+    }
+
     internal sealed class SetupForm : Form
     {
         private readonly Options o;
         private readonly Label status;
-        private readonly ProgressBar bar;
+        private readonly ProgressLine bar;
         private readonly Button primary;
         private readonly Button close;
+        private readonly Button browse;
+        private readonly TextBox pathBox;
+        private readonly long freshBytes;
         private bool installed = false;
 
         public SetupForm(Options options)
         {
             o = options;
+            freshBytes = Installer.CountFreshFootprint(Assembly.GetExecutingAssembly());
+            Color bg = Color.FromArgb(249, 249, 247);
+            Color ink = Color.FromArgb(27, 35, 43);
+            Color sub = Color.FromArgb(83, 94, 106);
+            Color muted = Color.FromArgb(113, 124, 136);
+            Color accent = Color.FromArgb(32, 93, 122);
+            Color line = Color.FromArgb(223, 228, 232);
+
             Text = "Personal AI 小本本 · 安装";
-            ClientSize = new Size(690, 500);
+            ClientSize = new Size(720, 690);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(247, 245, 239);
-            Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Regular, GraphicsUnit.Point);
-            try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("personalai.ico")); } catch { }
-
-            Panel top = new Panel();
-            top.BackColor = Color.FromArgb(19, 42, 69);
-            top.SetBounds(0, 0, 690, 156);
-            Controls.Add(top);
-            Label small = new Label();
-            small.Text = "PERSONAL AI MEMORY  ·  WINDOWS";
-            small.ForeColor = Color.FromArgb(144, 202, 235);
-            small.Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
-            small.AutoSize = true;
-            small.Location = new Point(42, 24);
-            top.Controls.Add(small);
-            Label title = new Label();
-            title.Text = "把你的 AI 长期记忆，\n装进这台电脑。";
-            title.ForeColor = Color.White;
-            title.Font = new Font("Microsoft YaHei UI", 24f, FontStyle.Bold, GraphicsUnit.Point);
-            title.AutoSize = true;
-            title.Location = new Point(36, 49);
-            top.Controls.Add(title);
-
-            Label intro = new Label();
-            intro.Text = "一次装好，常用 AI 共用一本；数据只留在这台电脑上。\n已有记忆库和配置不会被覆盖。";
-            intro.ForeColor = Color.FromArgb(46, 57, 70);
-            intro.Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Regular, GraphicsUnit.Point);
-            intro.AutoSize = true;
-            intro.Location = new Point(42, 187);
-            Controls.Add(intro);
-
-            string[] lines = {
-                "● 安装小本本窗口 —— 桌面双击就能打开",
-                "● 创建或保留你的加密记忆库",
-                "● 自动连接已安装的 Codex、Claude Code、Antigravity"
-            };
-            int y = 264;
-            foreach (string line in lines)
+            BackColor = bg;
+            Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+            try
             {
-                Label l = new Label();
-                l.Text = line;
-                l.ForeColor = Color.FromArgb(58, 70, 84);
-                l.AutoSize = true;
-                l.Location = new Point(46, y);
-                Controls.Add(l);
-                y += 31;
+                using (Stream iconStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("personalai.png"))
+                using (Image source = Image.FromStream(iconStream))
+                using (Bitmap small = new Bitmap(source, 32, 32))
+                {
+                    IntPtr handle = small.GetHicon();
+                    try
+                    {
+                        using (Icon borrowed = Icon.FromHandle(handle)) Icon = (Icon)borrowed.Clone();
+                    }
+                    finally { Native.DestroyIcon(handle); }
+                }
             }
+            catch { }
 
-            status = new Label();
-            status.Text = "准备好了。点一下，剩下的交给它。";
-            status.ForeColor = Color.FromArgb(31, 86, 120);
-            status.AutoSize = true;
-            status.Location = new Point(46, 374);
-            Controls.Add(status);
+            try
+            {
+                using (Stream iconStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("personalai.png"))
+                using (Image source = Image.FromStream(iconStream))
+                {
+                    PictureBox logo = new PictureBox();
+                    logo.Image = new Bitmap(source);
+                    logo.SetBounds(40, 29, 48, 48);
+                    logo.SizeMode = PictureBoxSizeMode.Zoom;
+                    logo.TabStop = false;
+                    Controls.Add(logo);
+                }
+            }
+            catch { }
 
-            bar = new ProgressBar();
-            bar.Minimum = 0;
-            bar.Maximum = 100;
-            bar.Style = ProgressBarStyle.Continuous;
-            bar.SetBounds(46, 403, 598, 8);
+            Label title = AddLabel(this, "Personal AI 小本本", 100, 28, 400, 31, 18f, FontStyle.Bold, ink);
+            AddLabel(this, "版本 " + Installer.ProductVersion + " · 安装程序", 101, 61, 360, 22, 9.5f, FontStyle.Regular, muted);
+            Label localNote = AddLabel(this, "本地运行 · 无需注册 · 无需管理员权限", 360, 40, 320, 24, 9f, FontStyle.Regular, muted);
+            localNote.TextAlign = ContentAlignment.MiddleRight;
+
+            Panel divider = new Panel();
+            divider.BackColor = line;
+            divider.SetBounds(40, 103, 640, 1);
+            Controls.Add(divider);
+
+            AddLabel(this, "把常用 AI 的长期记忆，装在这台电脑上。", 40, 123, 640, 32, 16f, FontStyle.Bold, ink);
+            Label intro = AddLabel(this, "装好小本本窗口、桌面入口和加密记忆库，并连接已安装的 Codex、Claude Code、Antigravity。\n只用 DSH？DSH 直接用插件，不用下这个安装包。已有记忆和配置会保留。", 40, 160, 640, 50, 10f, FontStyle.Regular, sub);
+            intro.AutoEllipsis = false;
+
+            AddLabel(this, "安装位置", 40, 224, 240, 24, 10.5f, FontStyle.Bold, ink);
+            pathBox = new TextBox();
+            pathBox.Text = o.AppDir;
+            pathBox.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Regular, GraphicsUnit.Point);
+            pathBox.ForeColor = ink;
+            pathBox.BackColor = Color.White;
+            pathBox.BorderStyle = BorderStyle.FixedSingle;
+            pathBox.SetBounds(40, 254, 525, 34);
+            Controls.Add(pathBox);
+
+            browse = new Button();
+            browse.Text = "选择文件夹…";
+            browse.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+            browse.BackColor = Color.FromArgb(232, 238, 242);
+            browse.ForeColor = accent;
+            browse.FlatStyle = FlatStyle.Flat;
+            browse.FlatAppearance.BorderSize = 0;
+            browse.FlatAppearance.MouseOverBackColor = Color.FromArgb(220, 231, 237);
+            browse.FlatAppearance.MouseDownBackColor = Color.FromArgb(207, 222, 230);
+            browse.Cursor = Cursors.Hand;
+            browse.SetBounds(578, 252, 102, 38);
+            browse.Click += delegate { ChooseFolder(); };
+            Controls.Add(browse);
+
+            AddLabel(this, "可以装到任意有写入权限的文件夹；不会写入系统目录。", 40, 296, 640, 22, 9f, FontStyle.Regular, muted);
+
+            AddLabel(this, "安装后占用", 40, 333, 110, 24, 10f, FontStyle.Bold, ink);
+            AddLabel(this, "约 " + Installer.FormatSize(freshBytes), 139, 333, 180, 24, 10f, FontStyle.Bold, accent);
+            AddLabel(this, "含两个程序、图标和一份新建的空白记忆库；以后记下的内容会随使用增加。", 40, 359, 640, 22, 9f, FontStyle.Regular, muted);
+
+            Panel divider2 = new Panel();
+            divider2.BackColor = line;
+            divider2.SetBounds(40, 394, 640, 1);
+            Controls.Add(divider2);
+
+            AddLabel(this, "会为你准备好", 40, 410, 300, 24, 10.5f, FontStyle.Bold, ink);
+            AddLabel(this, "桌面入口", 40, 446, 130, 22, 9.8f, FontStyle.Bold, ink);
+            AddLabel(this, "双击「Personal AI 小本本」就能打开。", 174, 446, 506, 22, 9.5f, FontStyle.Regular, sub);
+            AddLabel(this, "本地记忆库", 40, 475, 130, 22, 9.8f, FontStyle.Bold, ink);
+            AddLabel(this, "新建一份加密小本本，原有记忆保留不覆盖。", 174, 475, 506, 22, 9.5f, FontStyle.Regular, sub);
+            AddLabel(this, "常用 AI 连接", 40, 504, 130, 22, 9.8f, FontStyle.Bold, ink);
+            AddLabel(this, "只自动连接已安装的 Codex、Claude Code、Antigravity；不碰 DSH 插件。", 174, 504, 506, 22, 9.5f, FontStyle.Regular, sub);
+
+            status = AddLabel(this, "准备好了。确认位置后点「一键安装」。", 40, 551, 640, 24, 10f, FontStyle.Regular, sub);
+            status.AutoEllipsis = true;
+
+            bar = new ProgressLine();
+            bar.SetBounds(40, 582, 640, 6);
             Controls.Add(bar);
 
-            primary = new Button();
-            primary.Text = "一键安装";
-            primary.BackColor = Color.FromArgb(18, 53, 88);
-            primary.ForeColor = Color.White;
-            primary.FlatStyle = FlatStyle.Flat;
-            primary.FlatAppearance.BorderSize = 0;
-            primary.Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold, GraphicsUnit.Point);
-            primary.SetBounds(46, 429, 178, 48);
-            primary.Click += OnPrimary;
-            Controls.Add(primary);
+            AddLabel(this, "本地加密 · 无需注册", 40, 617, 290, 24, 9f, FontStyle.Regular, muted);
 
             close = new Button();
             close.Text = "先不装";
-            close.BackColor = Color.FromArgb(232, 229, 220);
-            close.ForeColor = Color.FromArgb(62, 74, 88);
+            close.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+            close.ForeColor = sub;
+            close.BackColor = bg;
             close.FlatStyle = FlatStyle.Flat;
             close.FlatAppearance.BorderSize = 0;
-            close.SetBounds(236, 429, 104, 48);
+            close.FlatAppearance.MouseOverBackColor = Color.FromArgb(233, 238, 241);
+            close.FlatAppearance.MouseDownBackColor = Color.FromArgb(222, 230, 235);
+            close.Cursor = Cursors.Hand;
+            close.SetBounds(376, 609, 94, 42);
             close.Click += delegate { Close(); };
             Controls.Add(close);
 
-            Label foot = new Label();
-            foot.Text = "本地运行 · 无需注册 · 不需要管理员权限";
-            foot.ForeColor = Color.FromArgb(112, 122, 134);
-            foot.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
-            foot.AutoSize = true;
-            foot.Location = new Point(374, 444);
-            Controls.Add(foot);
+            primary = new Button();
+            primary.Text = "一键安装";
+            primary.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
+            primary.BackColor = accent;
+            primary.ForeColor = Color.White;
+            primary.FlatStyle = FlatStyle.Flat;
+            primary.FlatAppearance.BorderSize = 0;
+            primary.FlatAppearance.MouseOverBackColor = Color.FromArgb(43, 112, 144);
+            primary.FlatAppearance.MouseDownBackColor = Color.FromArgb(24, 76, 101);
+            primary.Cursor = Cursors.Hand;
+            primary.SetBounds(486, 609, 194, 42);
+            primary.Click += OnPrimary;
+            Controls.Add(primary);
+        }
+
+        private static Label AddLabel(Control parent, string text, int x, int y, int width, int height, float size, FontStyle style, Color color)
+        {
+            Label label = new Label();
+            label.Text = text;
+            label.AutoSize = false;
+            label.UseMnemonic = false;
+            label.SetBounds(x, y, width, height);
+            label.Font = new Font("Microsoft YaHei UI", size, style, GraphicsUnit.Point);
+            label.ForeColor = color;
+            label.BackColor = Color.Transparent;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            parent.Controls.Add(label);
+            return label;
+        }
+
+        private void ChooseFolder()
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "选择 Personal AI 小本本的安装位置";
+                dialog.ShowNewFolderButton = true;
+                try { dialog.SelectedPath = Path.GetFullPath(o.AppDir); } catch { }
+                if (dialog.ShowDialog(this) == DialogResult.OK) pathBox.Text = dialog.SelectedPath;
+            }
+        }
+
+        private bool ConfirmFolder()
+        {
+            string chosen = pathBox.Text.Trim().Trim('"');
+            try
+            {
+                chosen = Path.GetFullPath(Environment.ExpandEnvironmentVariables(chosen));
+                if (Path.GetPathRoot(chosen).TrimEnd('\\') == chosen.TrimEnd('\\'))
+                    throw new InvalidOperationException("不能直接装到磁盘根目录，请选一个文件夹。");
+                if (File.Exists(chosen)) throw new InvalidOperationException("这个位置是一个文件，请换一个文件夹。");
+                Directory.CreateDirectory(chosen);
+                string probe = Path.Combine(chosen, ".personalai-write-check-" + Guid.NewGuid().ToString("N") + ".tmp");
+                try
+                {
+                    File.WriteAllText(probe, "ok");
+                }
+                finally
+                {
+                    try { if (File.Exists(probe)) File.Delete(probe); } catch { }
+                }
+                o.AppDir = chosen;
+                pathBox.Text = chosen;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "这个位置不能安装：\n\n" + ex.Message + "\n\n请换一个有写入权限的文件夹。", "Personal AI 小本本", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
         }
 
         private void OnPrimary(object sender, EventArgs e)
@@ -604,26 +778,32 @@ namespace PersonalAISetup
                 catch (Exception ex) { MessageBox.Show(this, "小本本没能打开：" + ex.Message, "Personal AI 小本本"); }
                 return;
             }
+            if (!ConfirmFolder()) return;
             primary.Enabled = false;
             close.Enabled = false;
-            Installed(Installer_Version());
+            browse.Enabled = false;
+            pathBox.ReadOnly = true;
+            pathBox.BackColor = Color.FromArgb(242, 244, 245);
+            primary.Text = "正在安装…";
+            Installed(Installer.ProductVersion);
         }
-
-        private string Installer_Version() { return "0.3.0"; }
 
         private void Installed(string version)
         {
             Installer inst = new Installer(o, delegate(string message, int percent)
             {
                 status.Text = message;
-                bar.Value = Math.Max(0, Math.Min(100, percent));
+                bar.Value = percent;
                 Application.DoEvents();
             });
             Dictionary<string, object> result = inst.RunInstall();
             if (result.ContainsKey("ok") && result["ok"] is bool && (bool)result["ok"])
             {
                 installed = true;
-                string connected = "";
+                long occupied = 0;
+                try { if (result.ContainsKey("installed_bytes")) occupied = Convert.ToInt64(result["installed_bytes"]); }
+                catch { }
+                string connected = "这台电脑上暂未检测到可自动连接的客户端。";
                 if (result.ContainsKey("clients"))
                 {
                     Dictionary<string, object> c = result["clients"] as Dictionary<string, object>;
@@ -636,10 +816,10 @@ namespace PersonalAISetup
                             if (c.TryGetValue(id, out s) && s != null && (string)s != "not-detected")
                                 names.Add(id == "claude-code" ? "Claude Code" : (id == "codex" ? "Codex" : "Antigravity"));
                         }
-                        if (names.Count > 0) connected = " 已连接 " + string.Join("、", names.ToArray()) + "。";
+                        if (names.Count > 0) connected = "已连接 " + names.Count + " 个常用客户端（" + string.Join("、", names.ToArray()) + "）。";
                     }
                 }
-                status.Text = "装好了，小本本已经在桌面上。" + connected;
+                status.Text = "装好了。当前占用 " + (occupied > 0 ? Installer.FormatSize(occupied) : "约 " + Installer.FormatSize(freshBytes)) + "。" + connected;
                 primary.Text = "打开小本本";
                 primary.Enabled = true;
                 close.Text = "完成";
@@ -652,6 +832,9 @@ namespace PersonalAISetup
             primary.Text = "再试一次";
             primary.Enabled = true;
             close.Enabled = true;
+            browse.Enabled = true;
+            pathBox.ReadOnly = false;
+            pathBox.BackColor = Color.White;
         }
     }
 

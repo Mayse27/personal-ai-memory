@@ -1,6 +1,6 @@
 {
   "name": "@local/personalai-dsh",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Personal AI Memory for DSH: review and manage a local encrypted memory vault, and inject relevant recall into chats.",
   "license": "MIT",
@@ -17,6 +17,7 @@
     "./icon": "./icon.svg"
   },
   "files": [
+    "bin/personalai-core.exe",
     "index.js",
     "client.js",
     "cordis.patch.yml",

@@ -2,7 +2,7 @@
 
 本地加密长期记忆的 DSH 插件：在设置里审阅 AI 提议、维护和核验记忆，并把相关的有效记忆自动召回进对话。普通工作记忆允许 AI 先自记，但会明确标成未核验。
 
-> 早期技术预览（M0，Windows）。本插件在 DSH `0.3.0-rc.3` 的开发环境中做过端到端验证；DSH 插件市场的公开收录尚未提交。Codex / Claude Code / Antigravity 各自用独立 token 连同一正式库的 stdio MCP 调用已验证，界面内逐项点选仍待人工体验。
+> **DSH 专用版（v0.2.0，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。DSH 插件市场的公开收录尚未提交。
 
 ## 它做什么
 
@@ -18,46 +18,25 @@
 
 ## 前置条件
 
-1. Windows 10/11（当前 Core 的主密钥保护使用 DPAPI）。
-2. 按[主 README](../../README.md) 构建 Rust Core，并把 `target\release\personalai.exe` 复制为 `%LOCALAPPDATA%\PersonalAI\personalai-core.exe`。
-3. 初始化记忆库并至少注册一个 DSH 专用代理：
+1. Windows 10/11（Core 的主密钥保护使用 DPAPI）。
+2. DSH NEXT。`bin/personalai-core.exe` 已随插件仓库提供，**不需要**另装 Rust/Cargo，也不需要下载 Windows 安装包。
 
-```powershell
-$Core = Join-Path $env:LOCALAPPDATA 'PersonalAI\personalai-core.exe'
-$Vault = Join-Path $env:LOCALAPPDATA 'PersonalAI\vault'
-& $Core init $Vault
-& $Core add-agent $Vault dsh work,personal
-```
-
-`add-agent` 打印的 agent token 只显示一次，只放在本机 DSH 的插件配置里，不要放进聊天或代码仓库。
+插件第一次在默认位置启动时，会自己初始化空的 `vaultDir`、注册本地 DSH 专用代理，并把 token 保存到库目录里的 `.dsh-agent.token`（不打印、不进仓库）。如果库目录非空但缺少 `vault.db`，它会拒绝覆盖并留下警告。已有库、已有 `agentToken` 的原样使用。其它客户端想读同一个库时，再用 [Windows 安装包](https://github.com/Mayse27/personal-ai-memory/releases/latest) 或手工 MCP 配置。
 
 ## 本地预览安装
 
-仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。市场收录前，可以在本机 DSH 的本地 bundle 安装流程里选择这个目录进行试用；安装后重启或重载 DSH，再打开设置里的 **Personal AI Memory** 页面。想直接让 AI 帮你一路装完，见[安装指南](../../docs/安装指南.md)。
+仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。在你的 DSH 本地 bundle／插件安装入口选择这个目录，重载后打开设置里的 **Personal AI Memory** 即可。想直接让 AI 帮你一路装完，见[安装指南](../../docs/安装指南.md)。
 
-公开发布版的 `cordis.patch.yml` 只带非敏感的默认项，`agentToken` 为空，需要你在本机配置里填入上一步拿到的 `dsh` token：
-
-```yaml
-- insert:
-    - id: personalai-dsh
-      name: dsh-personal-ai-memory
-      config:
-        demo: false
-        autoRecall: true
-        recallBudget: 6000
-        agentToken: "<从本机 add-agent 输出复制，不要提交>"
-```
-
-`agentToken` 为空或 `autoRecall: false` 时，界面仍可用，但不会自动召回。不要把真实 token、vault、导出文件或 `cordis.patch.local.yml` 提交进仓库。
+普通用户不需要改配置。`cordis.patch.yml` 的 `agentToken` 留空就是为了自动建库和注册代理；只有想接一台已有库、或已有专用 token 时，才在**本机配置**里填 `agentToken`。不要把真实 token、vault、导出文件或 `cordis.patch.local.yml` 提交进仓库。`autoRecall: false` 时界面仍可用，只是不自动召回。
 
 ### 可配置项
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `agentToken` | 空 | DSH 专用代理的 token；开启自动召回所必需。由 `add-agent dsh work,personal` 生成。 |
+| `agentToken` | 空 | 留空时自动创建并复用库内 `.dsh-agent.token`；已有 token 时显式填写即可。 |
 | `autoRecall` | `true` | 是否在系统提示组装时召回；没有 token 时实际自动关闭，并在日志中提示。 |
 | `recallBudget` | `6000` | 召回包字符预算，限制在 1000–48000。 |
-| `corePath` | `%LOCALAPPDATA%\PersonalAI\personalai-core.exe` | Core 可执行文件路径；不同机器目录不同时可显式指定。 |
+| `corePath` | 插件包内 `bin\personalai-core.exe`；不存在时退回 `%LOCALAPPDATA%\PersonalAI\personalai-core.exe` | Core 可执行文件路径；通常不用改。 |
 | `vaultDir` | `%LOCALAPPDATA%\PersonalAI\vault` | 记忆库目录。 |
 | `exportDir` | 库目录的上级目录下的 `exports\` | 明文导出文件的落盘根目录。 |
 

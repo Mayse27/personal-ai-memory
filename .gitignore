@@ -9,6 +9,7 @@ __pycache__/
 .env.*
 *.key
 key.dpapi
+.dsh-agent.token
 cordis.patch.local.yml
 
 # Vault data, exports, and backups must never be committed
