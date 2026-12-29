@@ -1,6 +1,6 @@
 - insert:
     - id: personalai-dsh
-      name: dsh-personal-ai-memory
+      name: '@local/personalai-dsh'
       config:
         demo: false
         autoRecall: true

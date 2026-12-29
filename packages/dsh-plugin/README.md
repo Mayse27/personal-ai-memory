@@ -2,7 +2,7 @@
 
 **AI 记得住，你管得住。** 给 DSH 用的本地加密长期记忆：自动把相关经验带回对话，后台提炼的新线索先等你点头。设置里可审阅、维护和核验；AI 主动用 `remember_memory` 记的普通工作线索会明确标成未核验。
 
-> **DSH 专用版（v0.6.1，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。离线语义模型默认不下载、不启用；需要换种说法也能找到时，到设置里下载并打开。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。DSH 插件市场收录已提交 [PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅。
+> **DSH 专用版（v1.0.0，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。离线语义模型默认不下载、不启用；需要换种说法也能找到时，到设置里下载并打开。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。DSH 插件市场收录已提交 [PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅。
 
 ## 它做什么
 

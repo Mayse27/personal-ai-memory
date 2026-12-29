@@ -797,23 +797,131 @@ window.__ModuleLoader__.load({
   .pai-root:not(.pai-inline-root) .pai-pending-column { display: contents; }
   .pai-root:not(.pai-inline-root) .pai-pending-grid .pai-card { order: var(--pai-i); margin-bottom: 0; }
 }
-@media (max-width: 660px) {
-  .pai-root:not(.pai-inline-root) .pai-title { font-size: 25px; }
-  .pai-root:not(.pai-inline-root) .pai-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: -25px 13px 0; }
-  .pai-root:not(.pai-inline-root) .pai-toolbar { flex-wrap: wrap; padding: 8px; }
-  .pai-root:not(.pai-inline-root) .pai-toolbar-actions { width: 100%; justify-content: flex-end; }
-  .pai-root:not(.pai-inline-root) .pai-diff { grid-template-columns: 1fr; }
-  .pai-root:not(.pai-inline-root) .pai-record-foot, .pai-root:not(.pai-inline-root) .pai-export-row { align-items: flex-start; flex-direction: column; }
-  .pai-root:not(.pai-inline-root) .pai-card-actions { align-items: flex-start; flex-direction: column; }
+
+/* ── Layout stabilization pass ─────────────────────────────────────
+   The settings section is mounted inside a DSH pane that can be much
+   narrower than the viewport, so every responsive rule below follows
+   the plugin's own inline size instead of a global media query. */
+.pai-root:not(.pai-inline-root) {
+  --pai-layer: #fcfbff;
+  --pai-layer2: #f4f2fb;
+  --pai-border: rgba(92, 78, 178, .16);
+  --pai-border2: rgba(92, 78, 178, .27);
+  --pai-text: #171a38;
+  --pai-text2: #555b7d;
+  --pai-text3: #80839f;
+  container-type: inline-size;
+  container-name: pai;
+  isolation: isolate;
+  max-width: 986px;
+  padding: 18px 18px 26px;
+  border-radius: 24px;
+  border: 1px solid rgba(92, 78, 178, .15);
+  background: #f8f7fd;
+  box-shadow: 0 26px 60px -42px rgba(19, 13, 68, .55), 0 4px 14px -10px rgba(25, 19, 85, .22);
+}
+.pai-root:not(.pai-inline-root) .pai-hero {
+  flex-wrap: wrap; gap: 16px 20px; padding: 24px 26px; border-radius: 24px;
+}
+.pai-root:not(.pai-inline-root) .pai-hero-main {
+  flex: 1 1 460px; align-items: flex-start; gap: 16px;
+}
+.pai-root:not(.pai-inline-root) .pai-hero-side { flex: 0 0 auto; max-width: 100%; gap: 8px; padding-top: 2px; }
+.pai-root:not(.pai-inline-root) .pai-title {
+  font-size: 28px; line-height: 1.25; word-break: keep-all; overflow-wrap: normal;
+}
+.pai-root:not(.pai-inline-root) .pai-subtitle { max-width: 620px; line-height: 1.65; }
+
+/* Summary cards: keep them in normal flow, compact enough for the DSH pane. */
+.pai-root:not(.pai-inline-root) .pai-stats { margin: 16px 0 0; gap: 10px; }
+.pai-root:not(.pai-inline-root) .pai-stat {
+  min-width: 0; min-height: 72px; padding: 13px 12px; gap: 9px; border-radius: 16px;
+  background: #fcfbff;
+}
+.pai-root:not(.pai-inline-root) .pai-stat-warm {
+  background: linear-gradient(133deg, #fff8ed 0%, #fffdfb 57%, #faf6ff 100%);
+}
+.pai-root:not(.pai-inline-root) .pai-stat-icon {
+  width: 36px; height: 36px; flex-basis: 36px; border-radius: 11px;
+}
+.pai-root:not(.pai-inline-root) .pai-stat-num {
+  font-size: 22px; font-size: clamp(16px, 3cqi, 22px); line-height: 1.25;
+  white-space: nowrap; letter-spacing: -.025em;
+}
+.pai-root:not(.pai-inline-root) .pai-stat-label {
+  margin-top: 2px; font-size: 11.6px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
+}
+
+/* Toolbar: one baseline, no inherited bottom margins, actions never split. */
+.pai-root:not(.pai-inline-root) .pai-toolbar {
+  flex-wrap: nowrap; align-items: center; gap: 8px; margin-top: 16px; padding: 7px 9px;
+  border-radius: 16px; background: #fcfbff;
+}
+.pai-root:not(.pai-inline-root) .pai-tabs {
+  flex: 1 1 auto; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none;
+}
+.pai-root:not(.pai-inline-root) .pai-tabs::-webkit-scrollbar { display: none; }
+.pai-root:not(.pai-inline-root) .pai-tab {
+  flex: 0 0 auto; height: 36px; gap: 5px; padding: 0 10px; margin: 0; border-radius: 11px;
+  font-size: 13px; white-space: nowrap;
+}
+.pai-root:not(.pai-inline-root) .pai-toolbar-actions {
+  flex: 0 0 auto; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap;
+}
+.pai-root:not(.pai-inline-root) .pai-btn { height: 36px; padding: 0 13px; white-space: nowrap; }
+.pai-root:not(.pai-inline-root) .pai-add-btn,
+.pai-root:not(.pai-inline-root) .pai-refresh { margin: 0; }
+.pai-root:not(.pai-inline-root) .pai-refresh {
+  height: 36px; padding: 0 10px; border-radius: 11px;
+}
+
+/* Settings rows: let copy wrap first, keep status + switch aligned to the title. */
+.pai-root:not(.pai-inline-root) .pai-setting-row { align-items: flex-start; gap: 18px; padding: 15px 2px; }
+.pai-root:not(.pai-inline-root) .pai-setting-row:first-child { padding-top: 4px; }
+.pai-root:not(.pai-inline-root) .pai-setting-copy { flex: 1 1 auto; min-width: 0; }
+.pai-root:not(.pai-inline-root) .pai-setting-title { margin-bottom: 3px; font-size: 13.8px; line-height: 1.5; }
+.pai-root:not(.pai-inline-root) .pai-setting-desc { max-width: 660px; font-size: 12.4px; line-height: 1.7; overflow-wrap: anywhere; }
+.pai-root:not(.pai-inline-root) .pai-setting-side { flex: 0 0 auto; align-self: flex-start; padding-top: 1px; gap: 9px; }
+.pai-root:not(.pai-inline-root) .pai-model-box {
+  background: #f4f2fb; border-color: rgba(100, 86, 188, .13); line-height: 1.65;
+}
+.pai-root:not(.pai-inline-root) .pai-setting-row.pai-setting-nested {
+  margin-left: 16px; padding-left: 15px; border-left: 2px solid rgba(100, 86, 188, .16);
+}
+
+@container pai (max-width: 760px) {
+  .pai-root:not(.pai-inline-root) .pai-hero {
+    flex-direction: column; align-items: stretch; gap: 14px; padding: 23px 22px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-hero-main { flex: 0 0 auto; align-items: flex-start; }
+  .pai-root:not(.pai-inline-root) .pai-hero-side { align-items: flex-start; padding-top: 0; }
+  .pai-root:not(.pai-inline-root) .pai-status-row { justify-content: flex-start; }
+  .pai-root:not(.pai-inline-root) .pai-title { font-size: 27px; }
+}
+@container pai (max-width: 620px) {
+  .pai-root:not(.pai-inline-root) .pai-toolbar { flex-wrap: wrap; }
+  .pai-root:not(.pai-inline-root) .pai-tabs { flex: 1 1 100%; width: 100%; }
+  .pai-root:not(.pai-inline-root) .pai-toolbar-actions { flex: 1 1 100%; justify-content: flex-end; }
+  .pai-root:not(.pai-inline-root) .pai-setting-row { gap: 12px; padding: 14px 0; }
+  .pai-root:not(.pai-inline-root) .pai-setting-row.pai-setting-nested { margin-left: 0; padding-left: 12px; }
+}
+@container pai (max-width: 520px) {
+  .pai-root:not(.pai-inline-root) .pai-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pai-root:not(.pai-inline-root) .pai-hero { padding: 20px 16px; }
+  .pai-root:not(.pai-inline-root) .pai-title { font-size: 24px; }
+  .pai-root:not(.pai-inline-root) .pai-tab { padding: 0 8px; font-size: 12.5px; }
 }
 
 `;
 
-    if (typeof document !== 'undefined' && !document.getElementById('pai-settings-style')) {
-      const style = document.createElement('style');
-      style.id = 'pai-settings-style';
+    if (typeof document !== 'undefined') {
+      let style = document.getElementById('pai-settings-style');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'pai-settings-style';
+        document.head.appendChild(style);
+      }
       style.textContent = CSS;
-      document.head.appendChild(style);
     }
 
     const ICONS = {
@@ -1400,7 +1508,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-panel-icon pai-bg-violet' }, h(Icon, { name: 'sparkles', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '设置与开关'),
-              h('p', { className: 'pai-panel-desc' }, '这两项都默认关着，由你决定要不要用。改动立刻生效，只保存在本机。'))),
+              h('p', { className: 'pai-panel-desc' }, '这些开关默认关着，由你决定要不要用。离线模型不会自动下载；改动立刻生效，只保存在本机。'))),
           error ? h('div', { className: 'pai-notice pai-notice-error', role: 'alert', style: { marginBottom: 10 } },
             h(Icon, { name: 'alert', size: 14 }), h('span', null, error)) : null,
           h('div', null,
@@ -1415,7 +1523,7 @@ window.__ModuleLoader__.load({
                       ? `没下成：${m.error}`
                       : installed
                         ? `模型已在本机（${fmtBytes(m.installed_bytes || m.total_bytes || 0)}）。关掉后只走关键词匹配。`
-                        : `还没下载（约 ${fmtBytes(m.total_bytes || 0)}）。现在搜索只走关键词和字段匹配。`),
+                        : `模型还没下载（约 ${fmtBytes(m.total_bytes || 0)}）。当前搜索只走关键词和字段匹配。`),
                   downloading ? h('div', { className: 'pai-model-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('span', { style: { width: `${pct}%` } })) : null),
                 h('div', { className: 'pai-setting-actions' },
                   h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: busy || downloading, onClick: onRefresh }, h(Icon, { name: 'refresh', size: 13 }), '刷新状态'),
@@ -1423,7 +1531,7 @@ window.__ModuleLoader__.load({
                     ? h('button', { type: 'button', className: 'pai-btn pai-btn-primary pai-btn-small', disabled: busy, onClick: onDownload }, h(Icon, { name: 'download', size: 13 }), m.error ? '重新下载离线模型' : '下载离线模型')
                     : null)),
               h('div', { className: 'pai-setting-side' },
-                h('span', { className: 'pai-setting-state' }, downloading ? '下载中' : installed ? (s.semanticEnabled ? '已开启' : '已下载 · 关') : '未下载'),
+                h('span', { className: 'pai-setting-state' }, downloading ? '下载中' : installed ? (s.semanticEnabled ? '已开启' : '已下载 · 关') : '未启用'),
                 h(ToggleSwitch, { checked: s.semanticEnabled === true && installed, disabled: semanticDisabled, label: '离线语义召回开关', onChange: (value) => onToggle('semanticEnabled', value) }))),
             h('div', { className: 'pai-setting-row' },
               h('div', { className: 'pai-setting-copy' },
@@ -1762,7 +1870,7 @@ window.__ModuleLoader__.load({
             h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, trashed.length), h('div', { className: 'pai-stat-label' }, '回收站'))),
           h('div', { className: 'pai-stat' },
             h('div', { className: 'pai-stat-icon pai-bg-violet' }, h(Icon, { name: 'lock', size: 18 })),
-            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num', style: { fontSize: 18, lineHeight: '25px' } }, fmtBytes(data.files_bytes)), h('div', { className: 'pai-stat-label' }, '加密库占用')))),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, fmtBytes(data.files_bytes)), h('div', { className: 'pai-stat-label' }, '加密库占用')))),
         h('div', { className: 'pai-toolbar' },
           h('div', { className: 'pai-tabs', role: 'tablist', 'aria-label': '记忆库分区' },
             ...tabs.map((t) => h('button', {
