@@ -227,7 +227,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露九个面向代理的 MC
 - 普通工作记忆的 AI 自记：`remember_memory` 立刻可查但固定标成未核验，设置页有琥珀色「AI 自记 · 未核验」徽标和「核验」按钮；主人的核验保留原作者，审阅与改删仍由主人掌握。
 - DSH 中的短记忆指引：插件注册 `personal-ai-memory` 技能，提示先查后记、只记可复用的工作线索，并说明直接自记与提案的边界；召回封套仍是数据，不当指令。
 - Codex / Claude Code / Antigravity：三个独立 agent token 共用正式库，stdio MCP 调用实测通过；各客户端拿到的是按权限过滤后的共享记忆，模型自身的身份与语气由客户端控制。
-- 实验性的 Windows 托盘程序（`src/bin/personalai_tray.rs`，独立于核心快速开始之外）：系统托盘菜单加原生记忆窗口，用 `--bin personalai-tray` 构建。从仓库根目录运行 `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"`，这样它才能找到 `assets/`；托盘不在已验证的 MCP/插件路径里，图标和文案还在打磨。
+- 实验性的 Windows 原生小本本窗口（`src/bin/personalai_tray.rs`，独立于核心快速开始之外）：用 `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` 从仓库根目录构建运行（需要仓库里的 `assets/` 图标）。窗口已用正式库人工核对过五个分区：**待你确认**（逐条看改前改后，同意/拒绝）、**关于主人 / 工作经验 / 项目与决策 / 最近发生**（搜索浏览、记录正文、标签、时间与信任徽标）；日期显示为本地 `YYYY-MM-DD`。这是只读浏览加审阅的原生面板，编辑仍走设置页或 CLI；托盘常驻和菜单在当前开发会话里尚未通过注册验证，窗口关闭时若托盘未注册会直接退出，不会改变库内容。
 
 **接下来的有用步骤**
 

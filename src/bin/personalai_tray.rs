@@ -59,7 +59,7 @@ mod win {
         WM_RBUTTONUP, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_POPUP,
     };
 
-    const APP_TITLE: &str = "Personal AI Memory · PersonalAI";
+    const APP_TITLE: &str = "PersonalAI 小本本 · 本地加密记忆";
     const WM_TRAY: u32 = WM_APP + 1;
     const TIMER_POLL: usize = 1;
     const MUTEX_NAME: &str = "Local\\PersonalAI.Tray.M1b";
@@ -96,19 +96,82 @@ mod win {
 
     // ───────────────────────── data model ─────────────────────────
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Tab {
+        Review,
+        About,
+        Work,
+        Projects,
+        Recent,
+        Other,
+    }
+
+    impl Tab {
+        fn is_notebook(self) -> bool {
+            self != Tab::Review
+        }
+
+        fn category(self) -> &'static str {
+            match self {
+                Tab::About => "about_owner",
+                Tab::Work => "work_experience",
+                Tab::Projects => "project_decision",
+                Tab::Recent => "recent_happenings",
+                Tab::Other => "uncategorized",
+                Tab::Review => "",
+            }
+        }
+
+        fn from_category(cat: &str) -> Self {
+            match cat {
+                "about_owner" => Tab::About,
+                "work_experience" => Tab::Work,
+                "project_decision" => Tab::Projects,
+                "recent_happenings" => Tab::Recent,
+                _ => Tab::Other,
+            }
+        }
+
+        fn label(self) -> &'static str {
+            match self {
+                Tab::Review => "待你确认",
+                Tab::About => "关于主人",
+                Tab::Work => "工作经验",
+                Tab::Projects => "项目与决策",
+                Tab::Recent => "最近发生",
+                Tab::Other => "未分类",
+            }
+        }
+
+        fn accent(self) -> u32 {
+            match self {
+                Tab::Review => 0x2563EB,
+                Tab::About => 0x0D9488,
+                Tab::Work => 0xD97706,
+                Tab::Projects => 0x7C3AED,
+                Tab::Recent => 0xDB2777,
+                Tab::Other => 0x475569,
+            }
+        }
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum HitKey {
         Approve(String),
         Reject(String),
+        Tab(Tab),
+        Record(String),
         Close,
         Export,
         OpenFolder,
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
     enum HoverKey {
         Approve(usize),
         Reject(usize),
+        Tab(Tab),
+        Record(String),
         Close,
         Export,
         OpenFolder,
@@ -141,10 +204,19 @@ mod win {
         icon_badge: HICON,
         icon_big_px: i32,
         cards: Vec<CardView>,
-        records: usize,
-        signature: String,
+        records: Vec<MemoryRecord>,
+        integrity_ok: bool,
+        epoch: String,
+        active_tab: Tab,
+        selected_id: Option<String>,
         scroll: i32,
         max_scroll: i32,
+        list_scroll: i32,
+        list_max_scroll: i32,
+        detail_scroll: i32,
+        detail_max_scroll: i32,
+        list_rect: RECT,
+        detail_rect: RECT,
         viewport_top: i32,
         viewport_bottom: i32,
         buttons: Vec<Button>,
@@ -170,9 +242,87 @@ mod win {
             }
         }
 
-        /// Re-read pending proposals and summary counts. Cheap enough to poll every 700ms;
-        /// the core refreshes its in-memory index only when PRAGMA data_version changes.
+        fn visible_indices(&self) -> Vec<usize> {
+            if !self.active_tab.is_notebook() {
+                return Vec::new();
+            }
+            self.records
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| Tab::from_category(&r.category) == self.active_tab)
+                .map(|(i, _)| i)
+                .collect()
+        }
+
+        fn available_tabs(&self) -> Vec<Tab> {
+            let mut tabs = vec![Tab::Review, Tab::About, Tab::Work, Tab::Projects, Tab::Recent];
+            if self.records.iter().any(|r| Tab::from_category(&r.category) == Tab::Other) {
+                tabs.push(Tab::Other);
+            }
+            tabs
+        }
+
+        fn tab_count(&self, tab: Tab) -> usize {
+            if tab == Tab::Review {
+                self.cards.len()
+            } else {
+                self.records
+                    .iter()
+                    .filter(|r| Tab::from_category(&r.category) == tab)
+                    .count()
+            }
+        }
+
+        fn switch_tab(&mut self, tab: Tab) {
+            if self.active_tab == tab {
+                return;
+            }
+            self.active_tab = tab;
+            self.hover = None;
+            self.scroll = 0;
+            self.list_scroll = 0;
+            self.detail_scroll = 0;
+            self.selected_id = None;
+            if tab.is_notebook() {
+                self.selected_id = self.visible_indices().first().map(|&i| self.records[i].id.clone());
+            }
+            unsafe {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+        }
+
+        fn select_record(&mut self, id: String) {
+            if self.selected_id.as_deref() == Some(id.as_str()) {
+                return;
+            }
+            self.selected_id = Some(id);
+            self.detail_scroll = 0;
+            self.hover = None;
+            unsafe {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+        }
+
+        /// Reload the four notebooks and pending cards only when the vault epoch advances.
+        /// The core refreshes its in-memory index on external commits; ui_overview() is
+        /// reserved for changes, not polled every 700ms.
         fn refresh_data(&mut self) -> Result<bool, String> {
+            let epoch = self.vault.state_epoch()?;
+            if epoch == self.epoch {
+                return Ok(false);
+            }
+            let overview = self.vault.ui_overview()?;
+            let records_value = overview
+                .get("records")
+                .cloned()
+                .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+            let records: Vec<MemoryRecord> = serde_json::from_value(records_value)
+                .map_err(|e| format!("records parse: {e}"))?;
+            let integrity_ok = overview
+                .get("integrity")
+                .and_then(|v| v.get("ok"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let values = self.vault.pending_proposals(None)?;
             let mut cards = Vec::new();
             for v in values {
@@ -190,33 +340,39 @@ mod win {
                 };
                 cards.push(CardView { id: id.to_string(), p, old });
             }
-            let prof = self.vault.profile(&Self::owner_agent())?;
-            let records = prof.get("visible_records").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let sig = format!(
-                "{}|{}|{}",
-                self.vault.vault_id,
-                records,
-                cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>().join(",")
-            );
-            if sig != self.signature {
-                self.signature = sig;
-                self.cards = cards;
-                self.records = records;
-                self.buttons.clear();
-                self.hover = None;
-                self.scroll = self.scroll.max(0);
-                if let Err(e) = self.update_tray() {
-                    log_line(&format!("tray update failed: {e}"));
-                }
-                Ok(true)
-            } else {
-                Ok(false)
+            self.epoch = epoch;
+            self.cards = cards;
+            self.records = records;
+            self.integrity_ok = integrity_ok;
+            if self.active_tab == Tab::Other && !self.available_tabs().contains(&Tab::Other) {
+                self.active_tab = Tab::Review;
+                self.selected_id = None;
+                self.list_scroll = 0;
+                self.detail_scroll = 0;
             }
+            let selected_still_visible = self
+                .selected_id
+                .as_deref()
+                .and_then(|id| self.records.iter().find(|r| r.id == id))
+                .is_some_and(|r| Tab::from_category(&r.category) == self.active_tab);
+            if self.active_tab.is_notebook() && !selected_still_visible {
+                self.selected_id = self.visible_indices().first().map(|&i| self.records[i].id.clone());
+                self.detail_scroll = 0;
+            }
+            self.buttons.clear();
+            self.hover = None;
+            self.scroll = self.scroll.max(0);
+            self.list_scroll = self.list_scroll.max(0);
+            self.detail_scroll = self.detail_scroll.max(0);
+            if let Err(e) = self.update_tray() {
+                log_line(&format!("tray update failed: {e}"));
+            }
+            Ok(true)
         }
 
         fn tooltip(&self) -> String {
             if self.cards.is_empty() {
-                format!("PersonalAI · 已解锁 · {} 条记忆 · 无待审", self.records)
+                format!("PersonalAI · 已解锁 · {} 条记忆 · 无待审", self.records.len())
             } else {
                 format!("PersonalAI · 已解锁 · {} 条待审", self.cards.len())
             }
@@ -326,6 +482,8 @@ mod win {
                     return match &b.key {
                         HitKey::Approve(id) => self.cards.iter().position(|c| &c.id == id).map(HoverKey::Approve),
                         HitKey::Reject(id) => self.cards.iter().position(|c| &c.id == id).map(HoverKey::Reject),
+                        HitKey::Tab(tab) => Some(HoverKey::Tab(*tab)),
+                        HitKey::Record(id) => Some(HoverKey::Record(id.clone())),
                         HitKey::Close => Some(HoverKey::Close),
                         HitKey::Export => Some(HoverKey::Export),
                         HitKey::OpenFolder => Some(HoverKey::OpenFolder),
@@ -373,13 +531,32 @@ mod win {
             }
         }
 
-        fn on_wheel(&mut self, wparam: WPARAM) {
+        fn on_wheel(&mut self, screen_x: i32, screen_y: i32, wparam: WPARAM) {
             let delta = (((wparam >> 16) & 0xffff) as i16) as i32;
             let step = self.px(64.0);
-            let sc = (self.scroll - (delta / 120) * step).clamp(0, self.max_scroll.max(0));
-            if sc != self.scroll {
+            let mut pt = POINT { x: screen_x, y: screen_y };
+            unsafe {
+                ScreenToClient(self.hwnd, &mut pt);
+            }
+            let mut changed = false;
+            if self.active_tab.is_notebook() {
+                let in_list = pt.x >= self.list_rect.left && pt.x < self.list_rect.right && pt.y >= self.list_rect.top && pt.y < self.list_rect.bottom;
+                let in_detail = pt.x >= self.detail_rect.left && pt.x < self.detail_rect.right && pt.y >= self.detail_rect.top && pt.y < self.detail_rect.bottom;
+                if in_list {
+                    let sc = (self.list_scroll - (delta / 120) * step).clamp(0, self.list_max_scroll.max(0));
+                    changed = sc != self.list_scroll;
+                    self.list_scroll = sc;
+                } else if in_detail {
+                    let sc = (self.detail_scroll - (delta / 120) * step).clamp(0, self.detail_max_scroll.max(0));
+                    changed = sc != self.detail_scroll;
+                    self.detail_scroll = sc;
+                }
+            } else {
+                let sc = (self.scroll - (delta / 120) * step).clamp(0, self.max_scroll.max(0));
+                changed = sc != self.scroll;
                 self.scroll = sc;
-                self.hover = None;
+            }
+            if changed {
                 unsafe {
                     InvalidateRect(self.hwnd, null(), 0);
                 }
@@ -391,6 +568,8 @@ mod win {
             let label = match &key {
                 HitKey::Approve(id) => format!("approve {}", &id[..id.len().min(14)]),
                 HitKey::Reject(id) => format!("reject {}", &id[..id.len().min(14)]),
+                HitKey::Tab(tab) => format!("tab {}", tab.label()),
+                HitKey::Record(id) => format!("record {}", &id[..id.len().min(14)]),
                 HitKey::Close => "hide-to-tray".into(),
                 HitKey::Export => "export".into(),
                 HitKey::OpenFolder => "open-folder".into(),
@@ -400,6 +579,8 @@ mod win {
                 HitKey::Close => unsafe {
                     ShowWindow(self.hwnd, SW_HIDE);
                 },
+                HitKey::Tab(tab) => self.switch_tab(tab),
+                HitKey::Record(id) => self.select_record(id),
                 HitKey::OpenFolder => self.open_folder(),
                 HitKey::Export => self.export_plaintext(),
                 HitKey::Approve(id) => self.decide(&id, true),
@@ -996,6 +1177,327 @@ mod win {
         }
     }
 
+    fn short_date(s: &str) -> String {
+        // Core timestamps are Unix seconds stored as text. Show the local (UTC+8) calendar date.
+        // Core writes "<seconds>.<millis>"; the fractional part is not part of the date.
+        if let Some(ts) = s.trim().split('.').next().and_then(|v| v.parse::<i64>().ok()) {
+            let local = ts + 8 * 3600;
+            let days = local.div_euclid(86400);
+            let z = days + 719468;
+            let era = if z >= 0 { z } else { z - 146096 } / 146097;
+            let doe = z - era * 146097;
+            let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+            let mut y = yoe + era * 400;
+            let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+            let mp = (5 * doy + 2) / 153;
+            let d = doy - (153 * mp + 2) / 5 + 1;
+            let m = mp + if mp < 10 { 3 } else { -9 };
+            if m <= 2 { y += 1; }
+            return format!("{y:04}-{m:02}-{d:02}");
+        }
+        s.get(..10).unwrap_or(s).to_string()
+    }
+
+    fn trust_meta(t: &str) -> (&'static str, u32, u32) {
+        match t {
+            "user_confirmed" => ("已确认", 0xDCFCE7, 0x166534),
+            "unverified" => ("未核验", 0xFEF3C7, 0x92400E),
+            _ => ("已记录", 0xE8F1FB, 0x335A82),
+        }
+    }
+
+    /// Draws a lightly rounded scroll thumb for a scrollable panel.
+    unsafe fn draw_scroll_thumb(
+        hdc: HDC,
+        x: i32,
+        top: i32,
+        view_h: i32,
+        total_h: i32,
+        scroll: i32,
+        max_scroll: i32,
+        color: u32,
+        scale: f32,
+    ) {
+        if max_scroll <= 0 || total_h <= 0 || view_h <= 0 {
+            return;
+        }
+        let w = ((4.0 * scale).round() as i32).max(3);
+        let min_h = (38.0 * scale).round() as i64;
+        let thumb_h = (((view_h as i64 * view_h as i64) / total_h.max(1) as i64).max(min_h) as i32).min(view_h);
+        let avail = view_h - thumb_h;
+        let thumb_y = top + if max_scroll > 0 { (avail as i64 * scroll as i64 / max_scroll as i64) as i32 } else { 0 };
+        boxed(hdc, x, thumb_y, x + w, thumb_y + thumb_h, ((2.0 * scale).round() as i32).max(1), color, None);
+    }
+
+    unsafe fn draw_badge(hdc: HDC, label: &str, x: i32, y: i32, font: HFONT, bg: u32, fg: u32, scale: f32) -> i32 {
+        let m = |v: f32| -> i32 { (v * scale).round() as i32 };
+        let (tw, _) = text_size(hdc, label, font, m(240.0), DT_SINGLELINE);
+        let w = tw + m(22.0);
+        let h = m(25.0);
+        boxed(hdc, x, y, x + w, y + h, m(12.0), bg, None);
+        let rc = RECT { left: x, top: y, right: x + w, bottom: y + h };
+        text_aligned(hdc, label, rc, font, fg, Align::Center);
+        x + w + m(8.0)
+    }
+
+    unsafe fn draw_tabs(hdc: HDC, state: &mut AppState, f: &FontSet, w: i32, header_h: i32) {
+        let _ = w;
+        let s = state.scale;
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let tabs = state.available_tabs();
+        let y = header_h + m(14.0);
+        let th = m(40.0);
+        let gap = m(8.0);
+        let n = tabs.len() as i32;
+        let avail = (w - m(52.0) - gap * (n - 1).max(0)).max(m(40.0));
+        let tw = (avail / n.max(1)).min(m(142.0)).max(m(84.0));
+        let mut x = m(26.0);
+        for tab in tabs {
+            let rect = RECT { left: x, top: y, right: x + tw, bottom: y + th };
+            let active = state.active_tab == tab;
+            let hovered = matches!(&state.hover, Some(HoverKey::Tab(t)) if *t == tab);
+            if active {
+                boxed(hdc, rect.left, rect.top, rect.right, rect.bottom, m(19.0), tab.accent(), None);
+            } else {
+                boxed(
+                    hdc,
+                    rect.left,
+                    rect.top,
+                    rect.right,
+                    rect.bottom,
+                    m(19.0),
+                    if hovered { 0xE8F1FB } else { 0xFFFFFF },
+                    Some((if hovered { 0xB8D4F5 } else { 0xDCE6F0 }, 1)),
+                );
+            }
+            let label = format!("{}  {}", tab.label(), state.tab_count(tab));
+            let color = if active { 0xFFFFFF } else if hovered { 0x1D4ED8 } else { 0x334E68 };
+            text_aligned(hdc, &label, rect, f.button, color, Align::Center);
+            state.buttons.push(Button { rect, key: HitKey::Tab(tab) });
+            x += tw + gap;
+        }
+    }
+
+    /// Draws the four confirmed notebooks as a list + full reading pane.
+    /// Everything is read from the decrypted in-memory Vault; no plaintext touches disk.
+    unsafe fn paint_notebook(
+        hdc: HDC,
+        state: &mut AppState,
+        f: &FontSet,
+        w: i32,
+        view_top: i32,
+        view_bottom: i32,
+    ) {
+        let s = state.scale;
+        let m = |v: f32| -> i32 { (v * s).round() as i32 };
+        let margin = m(26.0);
+        let visible = state.visible_indices();
+        let tab = state.active_tab;
+
+        if visible.is_empty() {
+            state.list_rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            state.detail_rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            state.list_max_scroll = 0;
+            state.list_scroll = 0;
+            state.detail_max_scroll = 0;
+            state.detail_scroll = 0;
+            let cxm = w / 2;
+            let cy = view_top + ((view_bottom - view_top) as f32 * 0.30) as i32;
+            if !state.icon_big.is_null() {
+                let sz = state.icon_big_px.max(m(64.0));
+                DrawIconEx(hdc, cxm - sz / 2, cy - m(84.0), state.icon_big, sz, sz, 0, null_mut(), DI_NORMAL);
+            }
+            let title = format!("「{}」这一本还空着", tab.label());
+            let tr = RECT { left: margin, top: cy + m(8.0), right: w - margin, bottom: cy + m(46.0) };
+            text_aligned(hdc, &title, tr, f.empty_title, 0x132B47, Align::Center);
+            let sub = "AI 提交的记忆经你确认后会出现在这里。\n在 DSH 本机小本本里记下的内容，也会同步出现在这一本。";
+            let sr = RECT { left: margin + m(20.0), top: cy + m(52.0), right: w - margin - m(20.0), bottom: cy + m(106.0) };
+            text_aligned_multi(hdc, sub, sr, f.body_small, 0x627C95);
+            return;
+        }
+
+        let gap = m(14.0);
+        let available_w = w - margin * 2 - gap;
+        let list_w = ((available_w as f32) * 0.34).round() as i32;
+        let list = RECT { left: margin, top: view_top, right: margin + list_w, bottom: view_bottom };
+        let detail = RECT { left: list.right + gap, top: view_top, right: w - margin, bottom: view_bottom };
+        state.list_rect = list;
+        state.detail_rect = detail;
+
+        boxed(hdc, list.left, list.top, list.right, list.bottom, m(16.0), 0xFFFFFF, Some((0xE1EAF3, 1)));
+        boxed(hdc, detail.left, detail.top, detail.right, detail.bottom, m(16.0), 0xFFFFFF, Some((0xE1EAF3, 1)));
+
+        // ── left: confirmed records of the active notebook ──
+        let list_head = RECT { left: list.left + m(18.0), top: list.top + m(9.0), right: list.right - m(16.0), bottom: list.top + m(36.0) };
+        let count_label = format!("已确认 · {} 条", visible.len());
+        text_aligned(hdc, &count_label, list_head, f.meta_bold, tab.accent(), Align::Left);
+        let hint_rc = RECT { left: list.left + m(60.0), top: list.top + m(9.0), right: list.right - m(16.0), bottom: list.top + m(36.0) };
+        text_aligned(hdc, "点一下查看全文", hint_rc, f.meta, 0x8397AB, Align::Right);
+
+        let list_area_top = list.top + m(42.0);
+        let list_area_bottom = list.bottom - m(8.0);
+        let list_view_h = (list_area_bottom - list_area_top).max(0);
+        let item_gap = m(8.0);
+        let item_h = m(94.0);
+        let total_list = (visible.len() as i32) * item_h + (visible.len() as i32 - 1).max(0) * item_gap;
+        let list_max = (total_list - list_view_h).max(0);
+        state.list_max_scroll = list_max;
+        state.list_scroll = state.list_scroll.clamp(0, list_max);
+        let lscroll = state.list_scroll;
+        let item_left = list.left + m(10.0);
+        let item_right = list.right - m(14.0);
+        let content_w = item_right - item_left - m(32.0);
+
+        let saved = SaveDC(hdc);
+        let clip = RECT { left: 0, top: list_area_top, right: list.right - m(1.0), bottom: list_area_bottom };
+        windows_sys::Win32::Graphics::Gdi::IntersectClipRect(hdc, clip.left, clip.top, clip.right, clip.bottom);
+        let mut y = list_area_top - lscroll;
+        for &idx in &visible {
+            if y + item_h >= list_area_top && y <= list_area_bottom {
+                let rec = &state.records[idx];
+                let selected = state.selected_id.as_deref() == Some(rec.id.as_str());
+                let hovered = matches!(&state.hover, Some(HoverKey::Record(id)) if id == &rec.id);
+                let fill = if selected { 0xEEF5FF } else if hovered { 0xF5F9FD } else { 0xFFFFFF };
+                boxed(
+                    hdc,
+                    item_left,
+                    y,
+                    item_right,
+                    y + item_h,
+                    m(12.0),
+                    fill,
+                    Some((if selected { tab.accent() } else { 0xE6EDF4 }, if selected { m(1.5).max(1) } else { 1 })),
+                );
+                if selected {
+                    boxed(hdc, item_left + m(7.0), y + m(14.0), item_left + m(11.0), y + item_h - m(14.0), m(2.0), tab.accent(), None);
+                }
+                let text_left = item_left + m(20.0);
+                let text_right = item_right - m(12.0);
+                let title_raw = if rec.title.trim().is_empty() { "（无标题）" } else { rec.title.trim() };
+                let (title, _) = fit_text(hdc, title_raw, f.card_title, text_right - text_left, 1, m(23.0));
+                let trc = RECT { left: text_left, top: y + m(9.0), right: text_right, bottom: y + m(33.0) };
+                text_aligned(hdc, &title, trc, f.card_title, 0x10243F, Align::Left);
+                let raw_body = rec.body.trim();
+                let snippet = if raw_body.is_empty() { "（没有正文）" } else { raw_body };
+                let (snip, _) = fit_text(hdc, snippet, f.body_small, text_right - text_left, 2, m(17.0));
+                let src = RECT { left: text_left, top: y + m(36.0), right: text_right, bottom: y + m(71.0) };
+                text(hdc, &snip, src, f.body_small, 0x526B84, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+                let (sl, _, _) = sens_label(&rec.sensitivity);
+                let (tl, _, _) = trust_meta(&rec.trust);
+                let meta = format!("{} · {} · {}", sl, tl, short_date(&rec.updated_at));
+                let mrc = RECT { left: text_left, top: y + m(72.0), right: text_right, bottom: y + item_h - m(4.0) };
+                text_aligned(hdc, &meta, mrc, f.meta, 0x647D95, Align::Left);
+                state.buttons.push(Button { rect: RECT { left: item_left, top: y, right: item_right, bottom: y + item_h }, key: HitKey::Record(rec.id.clone()) });
+            }
+            y += item_h + item_gap;
+        }
+        RestoreDC(hdc, saved);
+        draw_scroll_thumb(hdc, list.right - m(11.0), list_area_top, list_view_h, total_list, lscroll, list_max, 0xB7C8DA, s);
+        let _ = content_w;
+
+        // ── right: full text of the selected record ──
+        let selected_idx = state
+            .selected_id
+            .as_deref()
+            .and_then(|id| visible.iter().copied().find(|&i| state.records[i].id == id))
+            .unwrap_or(visible[0]);
+        if state.selected_id.as_deref() != Some(state.records[selected_idx].id.as_str()) {
+            state.selected_id = Some(state.records[selected_idx].id.clone());
+            state.detail_scroll = 0;
+        }
+        let rec = state.records[selected_idx].clone();
+        let inner_left = detail.left + m(28.0);
+        let inner_right = detail.right - m(26.0);
+        let content_width = (inner_right - inner_left).max(m(160.0));
+        let detail_top = detail.top + m(22.0);
+        let detail_bottom = detail.bottom - m(12.0);
+        let detail_view_h = (detail_bottom - detail.top).max(0);
+
+        let title_raw = if rec.title.trim().is_empty() { "（无标题）" } else { rec.title.trim() };
+        let (title_text, title_h) = fit_text(hdc, title_raw, f.empty_title, content_width, 3, m(29.0));
+        let (sl, sbg, sfg) = sens_label(&rec.sensitivity);
+        let (tl, tbg, tfg) = trust_meta(&rec.trust);
+        let body_raw = if rec.body.trim().is_empty() { "（没有正文）" } else { rec.body.trim() };
+        let body_h = wrap_height(hdc, body_raw, f.body, content_width).max(m(22.0));
+        let tags_text = if rec.tags.is_empty() {
+            String::new()
+        } else {
+            format!("标签   {}", rec.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join("   "))
+        };
+        let tags_h = if tags_text.is_empty() { 0 } else { wrap_height(hdc, &tags_text, f.body_small, content_width) };
+
+        let top_pad = m(24.0);
+        let badge_h = m(25.0);
+        let gap_badge = m(17.0);
+        let gap_title = m(10.0);
+        let meta_h = m(20.0);
+        let gap_meta = m(17.0);
+        let divider_h = m(1.0).max(1);
+        let gap_divider = m(19.0);
+        let gap_tags = if tags_h > 0 { m(19.0) } else { 0 };
+        let bottom_pad = m(28.0);
+        let total_detail_h = top_pad
+            + badge_h
+            + gap_badge
+            + title_h
+            + gap_title
+            + meta_h
+            + gap_meta
+            + divider_h
+            + gap_divider
+            + body_h
+            + gap_tags
+            + tags_h
+            + bottom_pad;
+        let detail_max = (total_detail_h - detail_view_h).max(0);
+        state.detail_max_scroll = detail_max;
+        state.detail_scroll = state.detail_scroll.clamp(0, detail_max);
+        let dscroll = state.detail_scroll;
+
+        let saved = SaveDC(hdc);
+        let clip = RECT { left: detail.left + m(1.0), top: detail.top + m(1.0), right: detail.right - m(1.0), bottom: detail.bottom - m(1.0) };
+        windows_sys::Win32::Graphics::Gdi::IntersectClipRect(hdc, clip.left, clip.top, clip.right, clip.bottom);
+        let mut y = detail_top - dscroll;
+
+        let mut bx = inner_left;
+        bx = draw_badge(hdc, tab.label(), bx, y, f.meta_bold, tab.accent(), 0xFFFFFF, s);
+        bx = draw_badge(hdc, sl, bx, y, f.meta_bold, sbg, sfg, s);
+        bx = draw_badge(hdc, tl, bx, y, f.meta_bold, tbg, tfg, s);
+        let _ = bx;
+        y += badge_h + gap_badge;
+
+        let title_rc = RECT { left: inner_left, top: y, right: inner_right, bottom: y + title_h + m(4.0) };
+        text(hdc, &title_text, title_rc, f.empty_title, 0x10243F, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+        y += title_h + gap_title;
+
+        let mut meta_parts: Vec<String> = Vec::new();
+        if !rec.project.trim().is_empty() {
+            meta_parts.push(format!("项目 · {}", rec.project.trim()));
+        }
+        meta_parts.push(format!("更新 · {}", short_date(&rec.updated_at)));
+        meta_parts.push(format!("v{}", rec.version));
+        let meta_line = meta_parts.join("    ·    ");
+        let mrc = RECT { left: inner_left, top: y, right: inner_right, bottom: y + meta_h };
+        text_aligned(hdc, &meta_line, mrc, f.meta, 0x647D95, Align::Left);
+        y += meta_h + gap_meta;
+
+        let divider = RECT { left: inner_left, top: y, right: inner_right, bottom: y + divider_h };
+        rect_fill(hdc, divider, 0xE5EDF5);
+        y += divider_h + gap_divider;
+
+        let body_rc = RECT { left: inner_left, top: y, right: inner_right, bottom: y + body_h + m(2.0) };
+        let body_color = if rec.body.trim().is_empty() { 0x8397AB } else { 0x1B3046 };
+        text(hdc, body_raw, body_rc, f.body, body_color, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+        y += body_h + gap_tags;
+
+        if tags_h > 0 {
+            let tags_rc = RECT { left: inner_left, top: y, right: inner_right, bottom: y + tags_h + m(2.0) };
+            text(hdc, &tags_text, tags_rc, f.body_small, 0x4B627A, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
+        }
+        RestoreDC(hdc, saved);
+        draw_scroll_thumb(hdc, detail.right - m(11.0), detail.top + m(1.0), detail_view_h, total_detail_h, dscroll, detail_max, 0xB7C8DA, s);
+    }
+
     unsafe fn paint_scene(hdc: HDC, state: &mut AppState, f: &FontSet, w: i32, h: i32) {
         let s = state.scale;
         let m = |v: f32| -> i32 { (v * s).round() as i32 };
@@ -1009,7 +1511,6 @@ mod win {
         // ── header ──
         let hr = RECT { left: 0, top: 0, right: w, bottom: header_h };
         rect_fill(hdc, hr, C_NAVY);
-        // translucent-feeling ocean ripples on the right
         circle(hdc, w - m(44.0), m(22.0), m(158.0), 0x0F2C58);
         circle(hdc, w - m(44.0), m(22.0), m(123.0), 0x11376B);
         circle(hdc, w - m(48.0), m(24.0), m(90.0), 0x14447E);
@@ -1026,15 +1527,16 @@ mod win {
         let title_rc = RECT { left: tx, top: m(19.0), right: w - m(88.0), bottom: m(58.0) };
         text_aligned(hdc, "PersonalAI", title_rc, f.brand, 0xFFFFFF, Align::Left);
         let sub_rc = RECT { left: tx, top: m(61.0), right: w - m(72.0), bottom: m(82.0) };
-        text_aligned(hdc, "Personal AI Memory · 本地加密记忆", sub_rc, f.sub, 0xAFC9E8, Align::Left);
-        // status line with green pulse dot
+        text_aligned(hdc, "Personal AI Memory · 本地加密小本本", sub_rc, f.sub, 0xAFC9E8, Align::Left);
         let dot_x = tx + m(4.0);
         let dot_y = m(97.0);
-        circle(hdc, dot_x, dot_y, m(4.0), 0x67E8B5);
-        let stat = if state.records == 0 {
-            "已解锁 · 记忆库还是空的".to_string()
+        circle(hdc, dot_x, dot_y, m(4.0), if state.integrity_ok { 0x67E8B5 } else { 0xF87171 });
+        let stat = if !state.integrity_ok {
+            "完整性校验异常 · 请先保留备份再排查".to_string()
+        } else if state.records.is_empty() {
+            "已解锁 · 小本本还是空的".to_string()
         } else {
-            format!("已解锁 · {} 条已确认记忆", state.records)
+            format!("已解锁 · {} 条已确认记忆 · 本地加密", state.records.len())
         };
         let stat_rc = RECT { left: tx + m(13.0), top: m(86.0), right: w - m(72.0), bottom: m(108.0) };
         text_aligned(hdc, &stat, stat_rc, f.status, 0xB9D9F5, Align::Left);
@@ -1042,7 +1544,7 @@ mod win {
         // close button
         let close = RECT { left: w - m(56.0), top: m(24.0), right: w - m(24.0), bottom: m(56.0) };
         state.close_rect = close;
-        let hover_c = state.hover == Some(HoverKey::Close);
+        let hover_c = state.hover.as_ref() == Some(&HoverKey::Close);
         boxed(hdc, close.left, close.top, close.right, close.bottom, m(16.0), if hover_c { 0xE14B60 } else { 0x184273 }, None);
         {
             let cx = (close.left + close.right) / 2;
@@ -1059,94 +1561,92 @@ mod win {
         }
         state.buttons.push(Button { rect: close, key: HitKey::Close });
 
-        // ── body heading ──
-        let heading_y = header_h + m(16.0);
-        let head_text = "待你确认";
-        let (hw, _) = text_size(hdc, head_text, f.h2, m(200.0), DT_SINGLELINE);
-        let head_rc = RECT { left: m(28.0), top: heading_y, right: m(28.0) + hw + m(4.0), bottom: heading_y + m(30.0) };
-        text_aligned(hdc, head_text, head_rc, f.h2, 0x10243F, Align::Left);
-        let pending_n = state.cards.len();
-        if pending_n > 0 {
-            let chip_w = m(31.0);
-            let chip = RECT { left: m(28.0) + hw + m(12.0), top: heading_y + m(4.0), right: m(28.0) + hw + m(12.0) + chip_w, bottom: heading_y + m(28.0) };
-            boxed(hdc, chip.left, chip.top, chip.right, chip.bottom, m(12.0), 0x2563EB, None);
-            text_aligned(hdc, &pending_n.to_string(), chip, f.numeric, 0xFFFFFF, Align::Center);
-        }
-        let rec_rc = RECT { left: w - m(250.0), top: heading_y + m(3.0), right: w - m(28.0), bottom: heading_y + m(29.0) };
-        text_aligned(hdc, &format!("已确认 {} 条 · 本地加密", state.records), rec_rc, f.meta, 0x5B728A, Align::Right);
+        // ── navigation tabs: pending review + four notebooks ──
+        draw_tabs(hdc, state, f, w, header_h);
 
-        // ── list viewport ──
-        let view_top = header_h + m(58.0);
-        let view_bottom = footer_top - m(8.0);
-        let view_h = (view_bottom - view_top).max(0);
-        state.viewport_top = view_top;
-        state.viewport_bottom = view_bottom;
-        let margin = m(28.0);
-        let card_w = w - margin * 2;
-        let gap = m(12.0);
+        if state.active_tab == Tab::Review {
+            // body heading
+            let heading_y = header_h + m(68.0);
+            let head_text = "待你确认";
+            let (hw, _) = text_size(hdc, head_text, f.h2, m(200.0), DT_SINGLELINE);
+            let head_rc = RECT { left: m(28.0), top: heading_y, right: m(28.0) + hw + m(4.0), bottom: heading_y + m(30.0) };
+            text_aligned(hdc, head_text, head_rc, f.h2, 0x10243F, Align::Left);
+            let pending_n = state.cards.len();
+            if pending_n > 0 {
+                let chip_w = m(31.0);
+                let chip = RECT { left: m(28.0) + hw + m(12.0), top: heading_y + m(4.0), right: m(28.0) + hw + m(12.0) + chip_w, bottom: heading_y + m(28.0) };
+                boxed(hdc, chip.left, chip.top, chip.right, chip.bottom, m(12.0), 0x2563EB, None);
+                text_aligned(hdc, &pending_n.to_string(), chip, f.numeric, 0xFFFFFF, Align::Center);
+            }
+            let rec_rc = RECT { left: w - m(260.0), top: heading_y + m(3.0), right: w - m(28.0), bottom: heading_y + m(29.0) };
+            text_aligned(hdc, &format!("已确认 {} 条 · 本地加密", state.records.len()), rec_rc, f.meta, 0x5B728A, Align::Right);
 
-        if state.cards.is_empty() {
-            state.max_scroll = 0;
-            state.scroll = 0;
-            let cxm = w / 2;
-            let cy = view_top + (view_h as f32 * 0.33) as i32;
-            if !state.icon_big.is_null() {
-                let sz = icon_px.max(m(64.0));
-                DrawIconEx(hdc, cxm - sz / 2, cy - m(82.0), state.icon_big, sz, sz, 0, null_mut(), DI_NORMAL);
-            }
-            let et = if state.records == 0 { "记忆库还空着" } else { "都处理完啦" };
-            let etr = RECT { left: margin, top: cy + m(8.0), right: w - margin, bottom: cy + m(44.0) };
-            text_aligned(hdc, et, etr, f.empty_title, 0x132B47, Align::Center);
-            let sub = if state.records == 0 {
-                "让 AI 通过 MCP 提一条记忆，它会先出现在这里。\n只有你点头，才会写进已确认层。"
-            } else {
-                "待审提案都收好了。\nAI 想记住什么时，会先放到这里等你点头。"
-            };
-            let esr = RECT { left: margin + m(20.0), top: cy + m(48.0), right: w - margin - m(20.0), bottom: cy + m(98.0) };
-            let oldf = SelectObject(hdc, f.body as HGDIOBJ);
-            let _ = oldf;
-            text_aligned_multi(hdc, sub, esr, f.body_small, 0x627C95);
-        } else {
-            let mut layouts = Vec::with_capacity(state.cards.len());
-            let mut total_h = 0i32;
-            for card in &state.cards {
-                let l = prepare_card(hdc, card, card_w, f, s);
-                total_h += l.total_h + gap;
-                layouts.push(l);
-            }
-            total_h -= gap;
-            let max_scroll = (total_h - view_h).max(0);
-            state.max_scroll = max_scroll;
-            state.scroll = state.scroll.clamp(0, max_scroll);
-            let scroll = state.scroll;
-
-            let saved = SaveDC(hdc);
-            let clip = RECT { left: 0, top: view_top, right: w, bottom: view_bottom };
-            windows_sys::Win32::Graphics::Gdi::IntersectClipRect(hdc, clip.left, clip.top, clip.right, clip.bottom);
-            let mut y = view_top + m(2.0) - scroll;
-            for (i, l) in layouts.iter().enumerate() {
-                // slightly overscan so shadows fade naturally at viewport edges
-                if y + l.total_h + m(5.0) >= view_top && y <= view_bottom {
-                    draw_card(hdc, state, f, i, l, margin, y, card_w, view_top, view_bottom);
-                }
-                y += l.total_h + gap;
-            }
-            RestoreDC(hdc, saved);
+            // list viewport
+            let view_top = heading_y + m(42.0);
+            let view_bottom = footer_top - m(8.0);
+            let view_h = (view_bottom - view_top).max(0);
+            state.viewport_top = view_top;
             state.viewport_bottom = view_bottom;
+            let margin = m(28.0);
+            let card_w = w - margin * 2;
+            let gap = m(12.0);
 
-            if max_scroll > 0 {
-                let track_x = w - m(15.0);
-                let thumb_h = ((view_h as i64 * view_h as i64) / total_h as i64).max(m(38.0) as i64) as i32;
-                let thumb_h = thumb_h.min(view_h);
-                let avail = view_h - thumb_h;
-                let thumb_y = view_top + if max_scroll > 0 { (avail as i64 * scroll as i64 / max_scroll as i64) as i32 } else { 0 };
-                boxed(hdc, track_x, thumb_y, track_x + m(4.0), thumb_y + thumb_h, m(2.0), 0xB8C9DB, None);
+            if state.cards.is_empty() {
+                state.max_scroll = 0;
+                state.scroll = 0;
+                let cxm = w / 2;
+                let cy = view_top + (view_h as f32 * 0.33) as i32;
+                if !state.icon_big.is_null() {
+                    let sz = icon_px.max(m(64.0));
+                    DrawIconEx(hdc, cxm - sz / 2, cy - m(82.0), state.icon_big, sz, sz, 0, null_mut(), DI_NORMAL);
+                }
+                let et = if state.records.is_empty() { "小本本还空着" } else { "都处理完啦" };
+                let etr = RECT { left: margin, top: cy + m(8.0), right: w - margin, bottom: cy + m(44.0) };
+                text_aligned(hdc, et, etr, f.empty_title, 0x132B47, Align::Center);
+                let sub = if state.records.is_empty() {
+                    "让 AI 提一条记忆，它会先出现在这里。\n只有你点头，才会写进已确认层。"
+                } else {
+                    "待审提案都收好了。\nAI 想记住什么时，会先放到这里等你点头。"
+                };
+                let esr = RECT { left: margin + m(20.0), top: cy + m(48.0), right: w - margin - m(20.0), bottom: cy + m(98.0) };
+                text_aligned_multi(hdc, sub, esr, f.body_small, 0x627C95);
+            } else {
+                let mut layouts = Vec::with_capacity(state.cards.len());
+                let mut total_h = 0i32;
+                for card in &state.cards {
+                    let l = prepare_card(hdc, card, card_w, f, s);
+                    total_h += l.total_h + gap;
+                    layouts.push(l);
+                }
+                total_h -= gap;
+                let max_scroll = (total_h - view_h).max(0);
+                state.max_scroll = max_scroll;
+                state.scroll = state.scroll.clamp(0, max_scroll);
+                let scroll = state.scroll;
+
+                let saved = SaveDC(hdc);
+                let clip = RECT { left: 0, top: view_top, right: w, bottom: view_bottom };
+                windows_sys::Win32::Graphics::Gdi::IntersectClipRect(hdc, clip.left, clip.top, clip.right, clip.bottom);
+                let mut y = view_top + m(2.0) - scroll;
+                for (i, l) in layouts.iter().enumerate() {
+                    if y + l.total_h + m(5.0) >= view_top && y <= view_bottom {
+                        draw_card(hdc, state, f, i, l, margin, y, card_w, view_top, view_bottom);
+                    }
+                    y += l.total_h + gap;
+                }
+                RestoreDC(hdc, saved);
+
+                if max_scroll > 0 {
+                    let track_x = w - m(15.0);
+                    let thumb_h = ((view_h as i64 * view_h as i64) / total_h as i64).max(m(38.0) as i64) as i32;
+                    let thumb_h = thumb_h.min(view_h);
+                    let avail = view_h - thumb_h;
+                    let thumb_y = view_top + if max_scroll > 0 { (avail as i64 * scroll as i64 / max_scroll as i64) as i32 } else { 0 };
+                    boxed(hdc, track_x, thumb_y, track_x + m(4.0), thumb_y + thumb_h, m(2.0), 0xB8C9DB, None);
+                }
             }
-            if scroll > 0 {
-                // little fade hint that more cards sit above
-                let up = circle_arrow_hint(true);
-                let _ = up;
-            }
+        } else {
+            paint_notebook(hdc, state, f, w, header_h + m(68.0), footer_top - m(8.0));
         }
 
         // ── footer ──
@@ -1162,7 +1662,6 @@ mod win {
             ("关窗只是收进托盘 · 退出会清空内存里的明文索引".to_string(), 0x647D95, false)
         };
 
-        // footer links (right side, right-to-left layout)
         let link_y = footer_top + m(11.0);
         let link_h = footer_h - m(14.0);
         let open_label = "打开数据目录";
@@ -1172,8 +1671,8 @@ mod win {
         let (ew, _) = text_size(hdc, export_label, f.meta_bold, m(120.0), DT_SINGLELINE);
         let export_rect = RECT { left: open_rect.left - m(8.0) - ew - m(20.0), top: link_y, right: open_rect.left - m(8.0) - m(2.0), bottom: link_y + link_h };
 
-        let open_hover = state.hover == Some(HoverKey::OpenFolder);
-        let export_hover = state.hover == Some(HoverKey::Export);
+        let open_hover = state.hover.as_ref() == Some(&HoverKey::OpenFolder);
+        let export_hover = state.hover.as_ref() == Some(&HoverKey::Export);
         if open_hover {
             boxed(hdc, open_rect.left - m(8.0), open_rect.top, open_rect.right, open_rect.bottom, m(8.0), 0xE8F1FB, None);
         }
@@ -1187,7 +1686,6 @@ mod win {
 
         let hint_right = export_rect.left - m(22.0);
         let hint_rc = RECT { left: m(26.0), top: footer_top + m(3.0), right: hint_right.max(m(26.0) + m(40.0)), bottom: h - m(3.0) };
-        // Use semibold for toast by borrowing the button font (slightly smaller than body).
         let hf = if hint_bold { f.button } else { f.footer };
         text(hdc, &hint, hint_rc, hf, hint_color, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
     }
@@ -1300,7 +1798,9 @@ mod win {
             0x020A => {
                 // WM_MOUSEWHEEL
                 if !ptr.is_null() {
-                    (&mut *ptr).on_wheel(wparam);
+                    let x = (lparam & 0xffff) as i16 as i32;
+                    let y = ((lparam >> 16) & 0xffff) as i16 as i32;
+                    (&mut *ptr).on_wheel(x, y, wparam);
                 }
                 return 0;
             }
@@ -1552,12 +2052,21 @@ mod win {
                 icon_badge,
                 icon_big_px: actual_big.max(64),
                 cards: Vec::new(),
-                records: 0,
-                signature: String::from("__init__"),
+                records: Vec::new(),
+                integrity_ok: true,
+                epoch: String::new(),
+                active_tab: Tab::Review,
+                selected_id: None,
                 scroll: 0,
                 max_scroll: 0,
+                list_scroll: 0,
+                list_max_scroll: 0,
+                detail_scroll: 0,
+                detail_max_scroll: 0,
                 viewport_top: 0,
                 viewport_bottom: 0,
+                list_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+                detail_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
                 buttons: Vec::new(),
                 hover: None,
                 notice: None,
@@ -1586,7 +2095,7 @@ mod win {
             ShowWindow(hwnd, SW_SHOW);
             UpdateWindow(hwnd);
             SetForegroundWindow(hwnd);
-            log_line(&format!("started pid={} pending={} records={} dpi={:.2}", std::process::id(), state.cards.len(), state.records, scale));
+            log_line(&format!("started pid={} pending={} records={} dpi={:.2}", std::process::id(), state.cards.len(), state.records.len(), scale));
 
             let mut msg = zeroed();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
