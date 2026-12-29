@@ -389,6 +389,44 @@ impl Vault {
 
     fn can_read(agent: &Agent, sens: &str) -> bool { agent.allowed.iter().any(|x| x == sens) }
 
+    /// Narrow direct-write path for an authenticated agent. It creates a new
+    /// working note that is immediately searchable, but honestly stays
+    /// `unverified`: the owner has not personally confirmed its content.
+    /// Owner profile, persona, updates, forgetting and deletion still require
+    /// the owner's review path. Governance fields are never accepted from input.
+    pub fn remember(&mut self, agent: &Agent, input: &RecordInput) -> Result<serde_json::Value, String> {
+        if agent.allowed.is_empty() { return Err("agent has no granted scopes".into()); }
+        let x = Self::normalized_input(input)?;
+        if !matches!(x.category.as_str(), "work_experience" | "project_decision" | "recent_happenings") {
+            return Err("remember_memory only accepts work_experience|project_decision|recent_happenings; use propose_memory_update for about_owner or agent_persona".into());
+        }
+        if rank(&x.sensitivity) >= Some(2) { return Err("agents cannot directly record private/restricted memories".into()); }
+        if !agent.allowed.contains(&x.sensitivity) { return Err(format!("agent is not allowed to write {}", x.sensitivity)); }
+        let ts = now();
+        let id = new_id("rec");
+        let rec = MemoryRecord {
+            id: id.clone(), version: 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
+            trust: "unverified".into(), proposed_by: agent.id.clone(),
+            recorded_at: ts.clone(), updated_at: ts.clone(),
+            title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
+            category: x.category.clone(), deleted_at: None,
+        };
+        let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
+        let blob = self.seal_blob(&id, 1, "record", &plain)?;
+        e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
+        let res = (|| -> Result<(), String> {
+            e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload,deleted_at) VALUES(?1,1,?2,'active',?3,?4,NULL)",
+                params![id, rec.sensitivity, ts, blob]))?;
+            e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![id, blob, ts]))?;
+            self.audit(&agent.id, "record.remembered", &id, &format!("category={};sensitivity={};trust=unverified", rec.category, rec.sensitivity))?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => { self.commit_and_reindex(&rec)?; Ok(serde_json::json!(rec)) }
+            Err(e) => { let _ = self.conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    }
+
     pub fn propose(&mut self, agent: &Agent, input: &ProposalIn) -> Result<String, String> {
         if agent.allowed.is_empty() { return Err("agent has no granted scopes".into()); }
         let ts = now();
@@ -678,7 +716,9 @@ impl Vault {
         let ts = now();
         let rec = MemoryRecord {
             id: id.to_string(), version: cur.version + 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
-            trust: "user_confirmed".into(), proposed_by: "owner".into(),
+            // Owner edit/confirmation preserves who originally authored the
+            // note. Owner-authored records already carry proposed_by="owner".
+            trust: "user_confirmed".into(), proposed_by: cur.proposed_by.clone(),
             recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
@@ -1119,7 +1159,7 @@ impl Vault {
         Ok(serde_json::json!({
             "store":"Personal AI M0 local memory",
             "trust_policy":"只有 status=active 且你被授权的 sensitivity 可见；private/restricted 永不经 MCP。",
-            "trust_levels":"user_confirmed 是主人在本地逐条同意的；unverified 不进入已确认层。",
+            "trust_levels":"user_confirmed 是主人确认过的；remember_memory 直接记下的是 unverified，不进入已确认层，等主人核验。",
             "agent_id":agent.id, "allowed_sensitivities":agent.allowed, "visible_records":visible.len(), "by_sensitivity":counts, "by_category":by_category,
             "audit_note":"审计只记元数据与 HMAC 指纹，不记标题或正文。"
         }))
@@ -1475,5 +1515,68 @@ mod tests {
         assert!(recall.text.contains(public_persona));
         assert!(recall.text.contains(private_persona));
         assert_eq!(recall.text.matches("<personalai_persona").count(), 1);
+    }
+
+    #[test]
+    fn remember_memory_is_direct_but_unverified_and_owner_edit_preserves_author() {
+        let (mut v, agent, _dir) = fresh_vault("remember_direct");
+        let input = owner_record("project_decision", "小本本缓存策略", "Personal AI 用内存 FTS5，明文索引不落盘。", "work");
+        let rec = v.remember(&agent, &input).expect("direct remember");
+        let id = rec["id"].as_str().expect("id").to_string();
+        assert_eq!(rec["status"], "active");
+        assert_eq!(rec["version"], 1);
+        assert_eq!(rec["trust"], "unverified");
+        assert_eq!(rec["proposed_by"], "dsh");
+        assert_eq!(rec["category"], "project_decision");
+        assert_eq!(rec["sensitivity"], "work");
+
+        // Immediately searchable, but only in the unverified/relevant layer.
+        let found = v.search(&agent, "内存 FTS5", 10).expect("search remembered note");
+        assert!(found.hits.iter().any(|h| h.id == id && h.trust == "unverified"));
+        let recall = v.recall(&agent, "缓存策略", 4000, None, None).expect("recall");
+        assert_eq!(recall.core_items, 0);
+        assert_eq!(recall.persona_items, 0);
+        assert!(recall.items.iter().any(|i| i.id == id && i.trust == "unverified" && i.layer == "relevant"));
+        let pack = v.context_pack(&agent, 8000, None).expect("context pack");
+        assert!(pack.contains(&format!("[unverified|v1|work|{id}] 小本本缓存策略")));
+
+        // The audit records the real authenticated actor, never "owner".
+        let (actor, action): (String, String) = v.conn.query_row(
+            "SELECT actor, action FROM audit WHERE object_id=?1 AND action='record.remembered'",
+            params![id], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).expect("audit row");
+        assert_eq!(actor, "dsh");
+        assert_eq!(action, "record.remembered");
+
+        // Owner confirmation via edit promotes trust but keeps original author.
+        let edited = owner_record("project_decision", "小本本缓存策略（已核验）", "Personal AI 用内存 FTS5，明文索引不落盘。", "work");
+        let confirmed = v.owner_update(&id, Some(1), &edited).expect("owner confirms by saving");
+        assert_eq!(confirmed["version"], 2);
+        assert_eq!(confirmed["trust"], "user_confirmed");
+        assert_eq!(confirmed["proposed_by"], "dsh");
+        assert_eq!(v.get_memory(&agent, &id).expect("read confirmed").title, "小本本缓存策略（已核验）");
+    }
+
+    #[test]
+    fn remember_memory_rejects_owner_profile_persona_private_and_out_of_scope() {
+        let (mut v, agent, _dir) = fresh_vault("remember_guards");
+        for category in ["about_owner", "agent_persona", "uncategorized"] {
+            let err = v.remember(&agent, &owner_record(category, "t", "b", "personal")).expect_err("category must be rejected");
+            assert!(err.contains("remember_memory only accepts") || err.contains("category must be"), "unexpected error for {category}: {err}");
+        }
+        for sensitivity in ["private", "restricted", "secret"] {
+            assert!(v.remember(&agent, &owner_record("work_experience", "t", "b", sensitivity)).is_err());
+        }
+        let only_personal = Agent { id: "other".into(), allowed: vec!["personal".into()] };
+        let err = v.remember(&only_personal, &owner_record("work_experience", "t", "b", "work")).expect_err("scope must be enforced");
+        assert!(err.contains("not allowed to write work"));
+        let no_scope = Agent { id: "none".into(), allowed: vec![] };
+        assert!(v.remember(&no_scope, &owner_record("recent_happenings", "t", "b", "personal")).is_err());
+        assert_eq!(v.docs.len(), 0, "rejected direct writes must not leave records behind");
+        // Existing governance guard on RecordInput still rejects injected fields.
+        let forged: Result<RecordInput, _> = serde_json::from_value(serde_json::json!({
+            "category":"recent_happenings","title":"t","body":"b","trust":"user_confirmed"
+        }));
+        assert!(forged.is_err());
     }
 }

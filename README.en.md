@@ -17,11 +17,11 @@ Think of it as a **small locked notebook that belongs only to you**, there to he
 
 Some things you end up repeating to every AI: you want the conclusion first; you don't want coffee sweetened; how you got past that nasty build failure last time; why the last project dropped another option; and the persona you defined — "your name is Chaoyue, a cat-like whale maid who calls me master" — which turns back into polite customer-support voice in the next chat. This notebook keeps it all on your own computer. Your stable preferences, reusable work experience, projects and trade-offs, and the AI persona you approved are carried forward into another conversation: relevant memories surface when they matter, and **a persona you confirmed is present every time without waiting for a keyword match**.
 
-It does not archive whole conversations or crawl your disk — only a small set of useful things, and **nothing becomes official until you approve it**.
+It does not archive whole conversations or crawl your disk — only a small set of useful things. **Owner facts, AI persona, edits and deletions still require your approval.** Ordinary work memory can be recorded directly by an AI, but it is marked **unverified**: immediately searchable, yet not treated as something you confirmed.
 
-1. **Chat normally, ask it to remember.** For example: "Remember that I dislike cilantro" or "This project is going with option A because…". The AI can only write a **pending note**; it cannot edit official memory directly.
-2. **You approve; then it sticks.** For now, open DSH settings → Personal AI Memory → **Awaiting your review**, check what it wants to remember, and click Approve. A confirmation card inside the chat itself is a planned UX improvement, not built yet.
-3. **Next time it comes along automatically.** Relevant, approved memories are recalled into new conversations. Add, edit, or delete them yourself under **Remembered**; accidental deletes can be recovered from the recycle bin.
+1. **Chat normally, ask it to remember.** Facts about you, persona, edits and deletions can only be submitted as a **pending note**. Ordinary work experience, project decisions, and recent progress belong to the direct `remember_memory` path: the AI may record them immediately, but they are labeled `unverified`.
+2. **Approvals still belong to you.** Pending proposals show up at the end of the latest reply and in DSH settings → Personal AI Memory → **Awaiting your review**. Unverified self-records get an amber badge and a one-click **核验 (Verify)** button; verifying marks the content as confirmed without pretending the AI was never the author.
+3. **Next time it comes along automatically.** Relevant memories are recalled into new conversations. Confirmed memories rank first; unverified ones are returned as clearly marked leads, not owner-established facts. Add, edit, or delete them yourself under **Remembered**; accidental deletes can be recovered from the recycle bin.
 
 ### For the notebook's owner: what belongs in it
 
@@ -178,20 +178,21 @@ Agent-authenticated helpers used by the plugin are also available: `search $Vaul
 
 ## Connect from MCP clients
 
-The core exposes eight agent-facing MCP tools over newline-delimited JSON-RPC 2.0 on stdio:
+The core exposes nine agent-facing MCP tools over newline-delimited JSON-RPC 2.0 on stdio:
 
 | Tool | Purpose |
 |---|---|
 | `get_profile` | Show the vault identity, trust rules, visible scopes, and counts (no sensitive bodies) |
-| `search_memory` | Search confirmed memories visible to this agent, optionally by category |
+| `search_memory` | Search active memories visible to this agent (including labeled unverified self-records), optionally by category |
 | `get_memory_by_id` | Fetch one visible active memory |
 | `get_memory_history` | Version history for a visible memory |
 | `get_project_context` | Assemble a budgeted context pack for a named project |
-| `get_context_pack` | Return a budgeted pack of confirmed memories visible to this agent |
+| `get_context_pack` | Return a budgeted pack of active memories visible to this agent, with trust labels |
 | `propose_memory_update` | Propose a new memory, an update, or a forget request |
+| `remember_memory` | Record an ordinary work memory directly; Core forces `unverified` trust and the authenticated agent as author, and it is immediately searchable |
 | `withdraw_proposal` | Withdraw a pending proposal owned by this agent before the owner reviews it |
 
-Agent-facing tools never include approve, reject, edit, export, delete, or purge. The server identifies the caller by the per-agent token from `PAI_AGENT_TOKEN` (never by an agent name supplied in tool arguments). All eight read/propose tools are listed to an authenticated agent; every call enforces the token identity's granted sensitivity levels and ownership (an agent can withdraw only its own pending proposal). New proposals enter the notebook's **待你确认** tab for an explicit owner decision.
+Agent-facing tools never include approve, reject, edit, export, delete, or purge. The server identifies the caller by the per-agent token from `PAI_AGENT_TOKEN` (never by an agent name supplied in tool arguments). All nine tools are listed to an authenticated agent; every call enforces the token identity's granted sensitivity levels and ownership. `remember_memory` accepts only `work_experience` / `project_decision` / `recent_happenings` and `work` / `personal`; Core force-writes trust, author, version and timestamps. `about_owner`, `agent_persona`, private tiers, and all edits, deletions and forget requests still go through `propose_memory_update` and the owner's decision. The owner can later verify a self-record; that sets confirmed trust but preserves its AI author.
 
 ## DSH plugin
 
@@ -214,11 +215,11 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 - Five memory categories, including a dedicated `agent_persona` (AI persona) partition. Only an owner-approved persona enters the resident envelope; it shares the 30% recall budget with owner-profile core records, persona first. Unapproved, private / restricted, or ungranted records are never injected.
 - Stdio MCP handshake, tool listing, propose → owner review → approve/reject flow, read tools, withdraw.
 - DSH plugin: settings notebook UI, automatic recall, pending review decisions, confirmed-memory editor, plaintext export, and local diagnostics.
+- Direct AI work-memory notes: `remember_memory` is immediately searchable but stays `unverified`; the settings page shows an amber "AI 自记 · 未核验" badge and a **核验** button. Owner verification preserves the original AI author.
 - Experimental Windows tray app (`src/bin/personalai_tray.rs`, separate from the core quick-start): tray menu plus a native notebook window built with `--bin personalai-tray`. Run it from the repo root with `cargo run --release --bin personalai-tray -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` so it can find `assets/`; the tray is not part of the verified MCP/plugin path and its icons/copy are still being polished.
 
 **Useful next steps**
 
-- Confirm in the conversation itself: after the AI proposes a memory, show an inline card where the owner can click Approve or Not now without opening settings; approval remains the owner's click and AI gets no approve tool. For now review still happens under Awaiting your review in settings.
 - M1 polish: installer-style setup, easier manual setup for DSH, submit the public marketplace entry after the new-repository age requirement is met.
 - Verify Codex, Claude Code, and Antigravity templates end-to-end (not yet tested).
 - Encrypted backup/restore and Markdown round-trip import.

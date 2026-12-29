@@ -249,6 +249,9 @@ window.__ModuleLoader__.load({
 .pai-cat-recent { background: rgba(245, 158, 11, .14); color: var(--pai-amber); }
 .pai-cat-none { background: rgba(100, 116, 139, .13); color: var(--pai-text2); }
 .pai-record-actions { display: flex; align-items: center; gap: 2px; }
+.pai-verify-btn { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: rgba(245, 158, 11, .14); color: var(--pai-amber); font-size: 11.8px; font-weight: 600; cursor: pointer; transition: all .15s ease; }
+.pai-verify-btn:hover:not(:disabled) { background: rgba(245, 158, 11, .24); }
+.pai-verify-btn:disabled { opacity: .55; cursor: default; }
 .pai-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--pai-text3); cursor: pointer; transition: all .15s ease; }
 .pai-icon-btn:hover { background: var(--pai-layer2); color: var(--pai-text); }
 .pai-icon-btn.pai-icon-rose:hover { background: rgba(244, 63, 94, .09); color: var(--pai-rose); }
@@ -789,17 +792,22 @@ window.__ModuleLoader__.load({
       return h(InlineProposalTail, { turn: props.turn, useChat: props.useChat });
     }
 
-    function RecordCard({ record, expanded, onToggle, onEdit, onTrash }) {
+    function RecordCard({ record, expanded, onToggle, onEdit, onTrash, onConfirm, busy }) {
       const sens = SENS[record.sensitivity] || SENS.personal;
       const body = String(record.body || '');
       const long = body.length > 96 || body.split('\n').length > 2;
+      const unverified = record.trust !== 'user_confirmed';
       return h('article', { className: 'pai-record' },
         h('div', { className: 'pai-record-head' },
           h('div', { className: 'pai-record-title-wrap' },
             h('h3', { className: 'pai-record-title' }, record.title),
             h(CatBadge, { value: record.category }),
-            h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label)),
+            h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label),
+            unverified ? h('span', { className: 'pai-badge pai-badge-amber', title: 'AI 直接记下的工作线索，还没经你核验；不是主人确认过的记忆。' }, 'AI 自记 · 未核验') : null),
           h('div', { className: 'pai-record-actions' },
+            unverified ? h('button', { type: 'button', className: 'pai-verify-btn', title: '确认这条 AI 自记靠谱，转为已确认记忆', 'aria-label': `核验 ${record.title}`, disabled: !!busy, onClick: () => onConfirm(record) },
+              busy ? h(Icon, { name: 'refresh', size: 13, className: 'pai-spin' }) : h(Icon, { name: 'checkCircle', size: 13 }),
+              busy ? '核验中…' : '核验') : null,
             h('button', { type: 'button', className: 'pai-icon-btn', title: '编辑这条', 'aria-label': `编辑 ${record.title}`, onClick: () => onEdit(record) }, h(Icon, { name: 'edit', size: 14 })),
             h('button', { type: 'button', className: 'pai-icon-btn pai-icon-rose', title: '移入回收站', 'aria-label': `移入回收站 ${record.title}`, onClick: () => onTrash(record) }, h(Icon, { name: 'trash', size: 14 })))),
         h('p', { className: `pai-record-body${expanded ? ' pai-open' : ''}` }, body),
@@ -840,7 +848,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'pai-modal-head' },
             h('div', null,
               h('h2', { className: 'pai-modal-title' }, mode === 'add' ? '记一条新记忆' : '改这条记忆'),
-              h('p', { className: 'pai-modal-desc' }, mode === 'add' ? '你自己亲手记的不用等审批；保存后会直接出现在已记住里，并只按授权范围交给 AI。' : '改完仍是你确认过的记忆；旧版本留在加密库里，不会丢掉。')),
+              h('p', { className: 'pai-modal-desc' }, mode === 'add' ? '你自己亲手记的不用等审批；保存后会直接出现在已记住里，并只按授权范围交给 AI。' : '保存后这条算你确认过；旧版本留在加密库里，不会丢掉。')),
             h('button', { type: 'button', className: 'pai-icon-btn', onClick: onClose, disabled: busy, 'aria-label': '关闭' }, h(Icon, { name: 'x', size: 16 }))),
           h('div', { className: 'pai-form-grid' },
             h('label', { className: 'pai-field pai-field-full' },
@@ -882,7 +890,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { minWidth: 0 } },
             h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI MEMORY  ·  多维记忆'),
             h('h1', { className: 'pai-title' }, 'Personal AI Memory'),
-            h('p', { className: 'pai-subtitle' }, '多维记忆：AI 提议、你点头；想自己加、想改想删也可以。'))),
+            h('p', { className: 'pai-subtitle' }, '多维记忆：普通工作记忆 AI 可以先自记、标成未核验；关于你的事仍由你点头。想自己加、改、删也可以。'))),
         h('div', { className: 'pai-hero-side' },
           h('div', { className: 'pai-status-row' },
             h('span', { className: 'pai-pill pai-pill-blue' }, h(Icon, { name: 'lock', size: 12, strokeWidth: 2 }), '本地加密'),
@@ -895,9 +903,11 @@ window.__ModuleLoader__.load({
     function DataTab({ data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult, onRestore, onPurgeRequest, busyRecord }) {
       const integrity = data.integrity || {};
       const trashed = Array.isArray(data.trashed) ? data.trashed : [];
+      const activeRecords = Array.isArray(data.records) ? data.records : [];
+      const unverifiedCount = activeRecords.filter((r) => r.trust !== 'user_confirmed').length;
       const exportAction = confirmExport
         ? h('div', { className: 'pai-confirm' },
-            h('div', { className: 'pai-confirm-text' }, `确定把这 ${data.records.length} 条已确认记忆导出为明文 Markdown 吗？`),
+            h('div', { className: 'pai-confirm-text' }, `确定把这 ${activeRecords.length} 条已记住的记忆导出为明文 Markdown 吗？${unverifiedCount ? `其中 ${unverifiedCount} 条是 AI 自记、还没经你核验。` : ''}`),
             h('div', { className: 'pai-confirm-buttons' },
               h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: () => setConfirmExport(false), disabled: exportBusy }, '再想想'),
               h('button', { type: 'button', className: 'pai-btn pai-btn-danger', onClick: onExport, disabled: exportBusy },
@@ -919,7 +929,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-panel-icon pai-bg-blue' }, h(Icon, { name: 'database', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '本机数据'),
-              h('p', { className: 'pai-panel-desc' }, '已确认的记忆、等待审阅的提议和回收站，都收在这一个加密库里。'))),
+              h('p', { className: 'pai-panel-desc' }, '你确认过的、AI 自记待核验的记忆，等待审阅的提议和回收站，都收在这一个加密库里。'))),
           h('div', { className: 'pai-info-list' },
             h('div', { className: 'pai-info-row' },
               h('div', { className: 'pai-info-label' }, '存放位置'),
@@ -946,12 +956,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-panel-icon pai-bg-violet' }, h(Icon, { name: 'download', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '导出 Markdown 明文'),
-              h('p', { className: 'pai-panel-desc' }, '把已确认的记忆导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
+              h('p', { className: 'pai-panel-desc' }, '把已记住的记忆（包括还没核验的 AI 自记）导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
           h('div', { className: 'pai-warn-box' },
             h(Icon, { name: 'alert', size: 14 }),
             h('span', null, '导出的是明文，一旦生成就会离开加密库。请只放到你信任并受保护的位置；旧的导出文件不会跟着「忘记」或删除自动消失。')),
           h('div', { className: 'pai-export-row' },
-            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${data.records.length} 条已确认记忆可导出（回收站里的不导出）`) : null,
+            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${activeRecords.length} 条已记住的记忆可导出${unverifiedCount ? `（其中 ${unverifiedCount} 条 AI 自记尚未核验）` : ''}（回收站里的不导出）`) : null,
             exportAction),
           exportResultView),
         h('section', { className: 'pai-panel', 'aria-label': '回收站' },
@@ -1073,7 +1083,7 @@ window.__ModuleLoader__.load({
           } else {
             await api('/owner-update', { method: 'POST', body: { id: editor.record.id, expected_version: editor.record.version, record: payload } });
             setEditor(null);
-            setNotice({ kind: 'success', text: '改好了。旧版本还在加密库里留着。' });
+            setNotice({ kind: 'success', text: '改好了，这条算你确认过了；旧版本还在加密库里留着。' });
           }
           await load(false);
         } catch (e) {
@@ -1098,6 +1108,27 @@ window.__ModuleLoader__.load({
           }
         } catch (e) {
           setNotice({ kind: 'error', text: `没办成：${e.message || String(e)}` });
+          await load(false);
+        } finally {
+          setBusyRecord(null);
+        }
+      }
+
+      async function confirmRecord(record) {
+        if (busyRecord !== null) return;
+        setBusyRecord(`confirm:${record.id}`);
+        setNotice(null);
+        try {
+          const keep = {
+            category: record.category, title: record.title, body: record.body,
+            project: record.project || '', tags: Array.isArray(record.tags) ? record.tags : [],
+            sensitivity: record.sensitivity,
+          };
+          await api('/owner-update', { method: 'POST', body: { id: record.id, expected_version: record.version, record: keep } });
+          setNotice({ kind: 'success', text: '核验好了。这条仍是 AI 记下的，作者不改；从现在起算你确认过的记忆。' });
+          await load(false);
+        } catch (e) {
+          setNotice({ kind: 'error', text: `没核验成：${e.message || String(e)}` });
           await load(false);
         } finally {
           setBusyRecord(null);
@@ -1142,6 +1173,8 @@ window.__ModuleLoader__.load({
       }
 
       const records = useMemo(() => (data && Array.isArray(data.records) ? data.records : []), [data]);
+      const unverifiedCount = useMemo(() => records.filter((r) => r.trust !== 'user_confirmed').length, [records]);
+      const confirmedCount = records.length - unverifiedCount;
       const categoryCounts = useMemo(() => {
         const counts = { all: records.length, about_owner: 0, work_experience: 0, project_decision: 0, agent_persona: 0, recent_happenings: 0, uncategorized: 0 };
         for (const r of records) counts[normCat(r.category)] += 1;
@@ -1199,7 +1232,7 @@ window.__ModuleLoader__.load({
             h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, counts.pending), h('div', { className: 'pai-stat-label' }, '待你确认'))),
           h('div', { className: 'pai-stat' },
             h('div', { className: 'pai-stat-icon pai-bg-green' }, h(Icon, { name: 'checkCircle', size: 18 })),
-            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, counts.records), h('div', { className: 'pai-stat-label' }, '已记住'))),
+              h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, confirmedCount), h('div', { className: 'pai-stat-label' }, unverifiedCount ? `已确认 · 另有 ${unverifiedCount} 条待核验` : '已确认记忆'))),
           h('div', { className: 'pai-stat' },
             h('div', { className: 'pai-stat-icon pai-bg-rose' }, h(Icon, { name: 'trash', size: 18 })),
             h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, trashed.length), h('div', { className: 'pai-stat-label' }, '回收站'))),
@@ -1222,14 +1255,14 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'pai-empty' },
               h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'inbox', size: 24 })),
               h('h3', { className: 'pai-empty-title' }, '现在没有等你拍板的提议'),
-              h('p', { className: 'pai-empty-desc' }, 'AI 想记下、修改或移除什么时，会先放到这里。你同意之前，它不会变成已确认记忆。想自己写一条，也可以点右上角「记一条」。'))
+              h('p', { className: 'pai-empty-desc' }, 'AI 想改动、移除，或记关于你的事情时，会先放到这里；你同意之前，它不算已确认记忆。普通工作记忆它可以自记，会出现在「已记住」里并标成未核验。想自己写一条，也可以点右上角「记一条」。'))
             : pending.map((item, i) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide }))) : null,
         tab === 'records' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '已记住' },
           h('div', { className: 'pai-list-head' },
-            h('div', { className: 'pai-list-summary' }, records.length ? `共 ${records.length} 条已确认记忆${(query.trim() || catFilter !== 'all') ? `，当前筛出 ${filteredRecords.length} 条` : ''}` : '还没有已确认的记忆'),
+            h('div', { className: 'pai-list-summary' }, records.length ? `共 ${records.length} 条已记住：${confirmedCount} 条已确认${unverifiedCount ? `，${unverifiedCount} 条 AI 自记待你核验` : ''}${(query.trim() || catFilter !== 'all') ? `；当前筛出 ${filteredRecords.length} 条` : ''}` : '还没有记住任何东西'),
             records.length ? h('label', { className: 'pai-search' },
               h(Icon, { name: 'search', size: 14 }),
-              h('input', { type: 'search', value: query, onChange: (e) => setQuery(e.target.value), placeholder: '搜标题、内容、项目或标签', 'aria-label': '搜索已确认的记忆' })) : null),
+              h('input', { type: 'search', value: query, onChange: (e) => setQuery(e.target.value), placeholder: '搜标题、内容、项目或标签', 'aria-label': '搜索已记住的记忆' })) : null),
           records.length ? h('div', { className: 'pai-filter-row', 'aria-label': '按分区筛选' },
             h('div', { className: 'pai-filter-chips' },
               ...filterKeys.map((k) => h('button', { key: k, type: 'button', className: `pai-filter-chip${catFilter === k ? ' pai-filter-on' : ''}`, 'aria-pressed': catFilter === k, onClick: () => setCatFilter(k) },
@@ -1238,7 +1271,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'pai-empty' },
               h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'book', size: 24 })),
               h('h3', { className: 'pai-empty-title' }, '记忆库还是空的'),
-              h('p', { className: 'pai-empty-desc' }, '等第一条建议被你同意后，它就会出现在这里；你也可以自己点「记一条」写下来。'))
+              h('p', { className: 'pai-empty-desc' }, '等第一条建议被你同意，或者 AI 自记下一条工作记忆，它就会出现在这里；你也可以自己点「记一条」写下来。'))
             : filteredRecords.length === 0
               ? h('div', { className: 'pai-empty' },
                 h('div', { className: 'pai-empty-icon pai-bg-violet' }, h(Icon, { name: 'search', size: 24 })),
@@ -1249,6 +1282,8 @@ window.__ModuleLoader__.load({
                 onToggle: () => setExpanded((prev) => ({ ...prev, [record.id]: !prev[record.id] })),
                 onEdit: (r) => { setSaveError(''); setEditor({ mode: 'edit', record: r }); },
                 onTrash: (r) => recordAction('trash', r, '已移入回收站。可以恢复，也可以去「数据与导出」里彻底删除。'),
+                onConfirm: confirmRecord,
+                busy: busyRecord === `confirm:${record.id}`,
               }))) : null,
         tab === 'data' ? h(DataTab, { data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult,
           onRestore: (r) => recordAction('restore', r, `「${r.title}」已经恢复到已记住里了。`),
