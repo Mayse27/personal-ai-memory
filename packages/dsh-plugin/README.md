@@ -2,7 +2,7 @@
 
 本地加密长期记忆的 DSH 插件：在设置里审阅 AI 提议、维护和核验记忆，并把相关的有效记忆自动召回进对话。普通工作记忆允许 AI 先自记，但会明确标成未核验。
 
-> **DSH 专用版（v0.2.0，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。DSH 插件市场的公开收录尚未提交。
+> **DSH 专用版（v0.2.0，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。DSH 插件市场收录已提交 [PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅。
 
 ## 它做什么
 
@@ -51,7 +51,7 @@ DSH 的自动召回由插件宿主侧调用 Core 的 `recall` 完成，调用时
 ## 当前限制
 
 - 只实现了明文 Markdown 导出，没有加密备份/恢复按钮，也没有 Markdown 导回流程。
-- 尚未提交到 DSH 插件市场；本目录的 `locale/*.json` 已按市场元数据格式写好名称、简介和详情页引用。
+- 已提交 DSH 插件市场收录 [PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅；本目录的 `locale/*.json` 已按市场元数据格式写好名称、简介和详情页引用。
 - 不是经审计的安全产品：DPAPI 只做当前 Windows 用户下的静态保护，不隔离同一账户里的恶意程序或有 shell 的 AI 代理。
 - 在本仓库里只有 Rust Core 与 DSH 插件路径经过开发环境验证；其他客户端的模板是起点，不是已验证承诺。
 

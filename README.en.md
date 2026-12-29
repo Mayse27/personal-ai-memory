@@ -80,7 +80,7 @@ src/                 Rust core, crypto, stdio MCP server, owner CLI, DPAPI wrapp
 examples/bench.rs    small in-memory FTS benchmark example
 packages/dsh-plugin/ DSH bundle: settings notebook UI, recall injection, host adapter
 docs/clients/        connection templates
-docs/marketplace/    marketplace metadata draft
+docs/marketplace/    marketplace submission metadata
 docs/screenshots/    real browser-rendered UI screenshots (synthetic demo data)
 assets/              rendered icon assets
 installer/           Windows one-click installer source (C#, no extra dependencies)
@@ -188,7 +188,7 @@ Agent-facing tools never include approve, reject, edit, export, delete, or purge
 - Automatic recall through DSH's `system-prompt/assemble` hook: the host asks the owner-configured Core for a fresh recall pack on each assembly, using the latest genuine owner message, and injects it only when non-empty. Packs use the authorized agent token and are never cached across approval/rejection. Diagnostics expose call metadata only, never memory bodies, tokens, or keys.
 - `private` / `restricted` memories are excluded from agent-facing reads and recall; `work` / `personal` require explicit per-agent grants. The plugin reads the vault directly through the local `personalai-core.exe`; there is no listening TCP port.
 
-See the [plugin README](packages/dsh-plugin/README.md) for configuration and local-install notes. The DSH marketplace listing for `Mayse27/personal-ai-memory#dsh-plugin` is prepared in `docs/marketplace/` but not yet submitted.
+See the [plugin README](packages/dsh-plugin/README.md) for configuration and local-install notes. The DSH marketplace submission for `Mayse27/personal-ai-memory#dsh-plugin` is open as [awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963) and is awaiting maintainer review.
 
 ## Current status and roadmap
 
@@ -204,7 +204,7 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 
 **Useful next steps**
 
-- M1 polish: installer-style setup, easier manual setup for DSH, submit the public marketplace entry after the new-repository age requirement is met.
+- Follow review feedback on DSH marketplace submission [#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963).
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and Markdown round-trip import.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.
