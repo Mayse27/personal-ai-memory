@@ -9,7 +9,7 @@
 <p align="center"><strong>Local-first encrypted long-term memory for AI clients.</strong><br>
 Your profile, reusable work experience, projects and the trade-offs behind them, and recent events — kept on your machine and shared only when you approve.</p>
 
-> **Status:** early technical preview (M0, Windows first). The Rust stdio MCP core and the DSH plugin are usable; the DSH marketplace listing is pending. Client templates for Codex, Claude Code, and Antigravity are included below, but only the DSH plugin integration has been verified end-to-end so far.
+> **Status:** Windows one-click installer (v0.3.0) is available: [download PersonalAI-Setup-0.3.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.3.0/PersonalAI-Setup-0.3.0.exe) → double-click → **一键安装 (Install)**. It sets up the notebook window, desktop shortcut and local encrypted vault, and connects Codex, Claude Code and Antigravity already present on the PC. Existing vaults and configuration are preserved. The DSH marketplace listing is still pending.
 
 ## In plain English
 
@@ -40,21 +40,13 @@ Old AI-persona records left by earlier builds are hidden from search, recall, ex
 
 Sensitivity: `work` / `personal` may be read by AI agents only within the levels you granted; `private` / `restricted` are owner-only and never recalled or returned to an AI. AI can only raise sensitivity from `work` to `personal` in a proposal — it cannot mark something `private` / `restricted` or lower a level. **AI proposes; you decide.** It can never approve, edit confirmed memories, export, or delete.
 
-## Install it by sending one message to your AI
+## One-click install (Windows)
 
-Copy the line below into a chat with an AI that can operate your computer (a fresh DSH NEXT chat works). It installs everything and verifies it on its own — no terminal, no manual steps for you:
+[Download PersonalAI-Setup-0.3.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.3.0/PersonalAI-Setup-0.3.0.exe) → double-click → click **一键安装 (Install)**. No Rust toolchain, terminal, or hand-written configuration is needed.
 
-```text
-Please install Personal AI Memory (my personal AI notebook) on this Windows PC into DSH NEXT. The repository is https://github.com/Mayse27/personal-ai-memory .
-Read README.md, docs/安装指南.md, and packages/dsh-plugin/README.md first, then finish the install and verification without stopping to ask me:
-1. Check Git, Rust/Cargo, and DSH; install whatever is missing locally without waiting for approval.
-2. Build the Rust core, install it under %LOCALAPPDATA%\PersonalAI, create the vault, and register an agent identity for DSH only.
-3. Install the DSH plugin and put the agent token only into the local DSH configuration; never paste it into chat or the repository.
-4. Verify that DSH settings shows Personal AI Memory, the page opens, and auto-recall works.
-5. Tell me in plain language whether it worked, what you verified, and any raw error if it failed. Don't change unrelated files or overwrite an existing vault.
-```
+It puts **Personal AI 小本本** on your desktop, creates or keeps your encrypted local vault, and connects it to any installed Codex, Claude Code and Antigravity clients. Existing entries with the same name are skipped, files are backed up before changes, and old binaries, vaults and your other settings stay in place.
 
-The step-by-step Chinese guide for humans and AI assistants is [`docs/安装指南.md`](docs/安装指南.md). Codex, Claude Code, and Antigravity connect to the same vault with their own tokens; templates are in `docs/clients/`. The DSH marketplace listing is not submitted yet.
+Checksums are on the [Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.3.0). The DSH plugin is still installed separately; see [the DSH plugin guide](packages/dsh-plugin/README.md), and the installer leaves an existing plugin untouched.
 
 ## Screenshots
 
@@ -100,6 +92,7 @@ docs/clients/        connection templates
 docs/marketplace/    marketplace metadata draft
 docs/screenshots/    real browser-rendered UI screenshots (synthetic demo data)
 assets/              rendered icon assets
+installer/           Windows one-click installer source (C#, no extra dependencies)
 ```
 
 ## Build the core

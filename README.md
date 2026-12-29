@@ -9,9 +9,9 @@
 <p align="center"><strong>本地优先、加密落盘的 AI 长期记忆。</strong><br>
 记住关于你的信息、用得上的工作经验、做过的项目和取舍，还有最近发生的事——数据留在你自己的机器上；关于你的事和改删由你点头，普通工作记忆可由 AI 先自记并标成未核验。</p>
 
-> **状态：**早期技术预览（M0，Windows 优先）。Rust 标准输入输出 MCP 核心和 DSH 插件已经可用；DSH 插件市场的收录还在等待提交。下方 Codex、Claude Code 和 Antigravity 的连接模板已用各自独立 token 验证能连上同一正式库、读到共享记忆；各客户端界面内的逐项点选操作仍待人工体验。
+> **状态：** Windows 一键安装包（v0.3.0）已发布：[下载 PersonalAI-Setup-0.3.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.3.0/PersonalAI-Setup-0.3.0.exe)。双击点「一键安装」，会装好小本本窗口、桌面入口和本地加密记忆库，并自动连接这台电脑上已安装的 Codex、Claude Code、Antigravity。已有记忆库和配置会保留。DSH 插件市场的收录还在等待提交。
 
-<p align="center"><a href="https://github.com/Mayse27/personal-ai-memory/tree/main#%E6%80%8E%E4%B9%88%E8%A3%85%E6%8A%8A%E4%B8%8B%E9%9D%A2%E8%BF%99%E5%8F%A5%E8%AF%9D%E5%8F%91%E7%BB%99%E4%BD%A0%E7%9A%84-ai%E5%B0%B1%E6%B2%A1%E4%BD%A0%E7%9A%84%E4%BA%8B%E4%BA%86"><strong>安装</strong></a></p>
+<p align="center"><a href="https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.3.0"><strong>下载安装</strong></a></p>
 
 ## 先用大白话说：它是干嘛的
 
@@ -50,21 +50,13 @@
 - `private` / `restricted`：只给你自己看，能在本地界面里翻到，但不会被任何 AI 读到，也不会自动召回。AI 可以请求把一条 `work` 提升为 `personal`，但不能把提议标成 `private` / `restricted`，也不能降低级别。
 - **AI 只能提议。** 它不能批准、不能直接编辑已确认的记忆，也不能导出或删除。改不改，由你在本地界面或主人 CLI 里显式决定。
 
-## 怎么装？把下面这句话发给你的 AI，就没你的事了
+## 一键安装（Windows）
 
-复制这一段，发给能操作电脑的 AI（DSH NEXT 里新开一个对话就行），它会自己装完并验收，中间不用你开终端、不用抄任何东西：
+[下载 PersonalAI-Setup-0.3.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.3.0/PersonalAI-Setup-0.3.0.exe) → 双击 → 点「一键安装」。不用装 Rust，不用开终端，也不用自己抄配置。
 
-```text
-请帮我在 Windows 电脑上安装 Personal AI Memory（个人 AI 小本本），仓库是 https://github.com/Mayse27/personal-ai-memory ，装进 DSH NEXT。
-先读仓库的 README.md、docs/安装指南.md 和 packages/dsh-plugin/README.md，然后一路替我装完、验好，中间不用停下来问我：
-1. 检查 Git、Rust/Cargo 和 DSH；缺什么就自己下载安装到本机，不用等我同意。
-2. 构建 Rust Core，安装到 %LOCALAPPDATA%\PersonalAI，自己创建记忆库、注册一个只给 DSH 用的代理。
-3. 装好 DSH 插件、把 agent token 只写进本机 DSH 配置，不要贴在对话里，也不要写进仓库。
-4. 装好后自己检查：设置里能看到 Personal AI Memory，界面能打开，自动召回有结果。
-5. 用大白话告诉我装好了没、验过哪几项、失败时是什么现象。别改我的无关文件，别覆盖已有的记忆库。
-```
+装好后，桌面会出现「Personal AI 小本本」，双击就能打开你的加密记忆库。同一个本子也会接给这台电脑上的 Codex、Claude Code 和 Antigravity；已有同名配置会跳过，改动前先留备份。旧版程序、已有记忆库和你的其他配置都会保留。
 
-全程你只管等结果。想自己一步步来，或者 AI 卡住了，就看[安装指南](docs/安装指南.md)里的手动步骤。Codex、Claude Code、Antigravity 各自用独立 token 连同一个库，连接模板见 `docs/clients/`；DSH 市场条目还没提交。
+校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.3.0)。DSH 插件目前还是单独安装，见 [DSH 插件说明](packages/dsh-plugin/README.md)；安装包检测到已经装好，会原样保留。
 
 ## 界面截图
 
@@ -110,6 +102,7 @@ docs/clients/        各客户端连接模板
 docs/marketplace/    插件市场条目草稿
 docs/screenshots/    真实浏览器渲染的界面截图（合成演示数据）
 assets/              导出的图标资源
+installer/           Windows 一键安装器源码（C#，无额外依赖）
 ```
 
 ## 构建核心
