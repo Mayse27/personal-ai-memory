@@ -1,24 +1,28 @@
 <p align="center"><strong>English</strong> · <a href="README.md">简体中文</a></p>
 
 <p align="center">
-  <img src="assets/icon-180.png" width="112" alt="Personal AI Memory icon">
+  <img src="assets/icon-180.png" width="112" alt="Personal AI Notebook icon">
 </p>
 
-<h1 align="center">Personal AI Memory · 多维记忆</h1>
+<h1 align="center">Personal AI Notebook</h1>
 
-<p align="center"><strong>Local-first encrypted long-term memory for AI clients.</strong><br>
-Your profile, reusable work experience, projects and the trade-offs behind them, and recent events — kept on your machine and shared only when you approve.</p>
+<p align="center"><strong>Your AI remembers. You stay in control.</strong><br>
+Local, encrypted long-term memory for AI. In DSH, the right things come back before every reply.</p>
 
-> **Status:** Windows installer **v0.5.0** is available: [download PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe). It installs the notebook, desktop shortcut, encrypted local vault and the **bundled offline semantic model**, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients.
+- **Your AI remembers.** Relevant work experience, project decisions and recent progress return automatically. The optional offline semantic model is not downloaded by default; when you download it in DSH plugin settings and switch it on, it finds records even when the wording changes.
+- **You stay in control.** Background note extraction is off by default. When enabled, notes go to **Waiting for you** first; only your approval lets them into **Remembered**. A separate switch decides whether the pending reminder appears under a reply. Owner-profile notes, edits and deletes also need your approval.
+- **Stays on your machine.** Encrypted at rest and searched offline; private tiers never reach the AI.
+
+> **Status:** Windows installer **v0.6.0** is available: [download PersonalAI-Setup-0.6.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.6.0/PersonalAI-Setup-0.6.0.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model, so the download is much smaller.
 >
-> **Using DSH only? You do not need the exe.** Install the DSH plugin (v0.3.0): it carries its own local core and semantic model and prepares the encrypted vault on first start.
+> **Using DSH only? You do not need the exe.** Install the DSH plugin (v0.6.0): it carries its own local core and prepares the encrypted vault on first start. The offline semantic model is not downloaded by default: use **Settings & switches** to download it and toggle it on or off. Auto-distillation is also off by default, with a separate switch for the in-chat pending reminder.
 
 ## How to install
 
 **Easiest: ask an AI to do it.** Send this to an AI that can operate your computer:
 
 ```text
-Read the "怎么安装" section and docs/安装指南.md in https://github.com/Mayse27/personal-ai-memory, then install Personal AI Memory for the client I use and verify it. If DSH is enough, install only the plugin — no exe and no MCP setup. If I use Codex, Claude Code or Antigravity, use the Windows installer. Keep any existing vault, and never print keys or tokens in chat.
+Read the "怎么安装" section and docs/安装指南.md in https://github.com/Mayse27/personal-ai-memory, then install Personal AI Notebook for the client I use and verify it. If DSH is enough, install only the plugin — no exe and no MCP setup. If I use Codex, Claude Code or Antigravity, use the Windows installer. Keep any existing vault, and never print keys or tokens in chat.
 ```
 
 | You mainly use | Route | Separate exe download? |
@@ -29,11 +33,11 @@ Read the "怎么安装" section and docs/安装指南.md in https://github.com/M
 
 ### Do it yourself: Windows installer
 
-[Download PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe) (about 55 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
+[Download PersonalAI-Setup-0.6.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.6.0/PersonalAI-Setup-0.6.0.exe) (about 6.9 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
 
-It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **91 MB** in the chosen folder (including roughly 75 MB for the bundled local semantic model; default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts — back up the vault inside first.
+It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **19.5 MB** in the chosen folder (default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts — back up the vault inside first. The installer does not include the optional semantic model.
 
-Checksums are on the [v0.5.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.5.0). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
+Checksums are on the [v0.6.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.6.0). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
 
 ## Screenshots
 
@@ -41,13 +45,13 @@ The first four images are real headless-browser captures of the published plugin
 
 | Awaiting your review | Remembered memories | Data & export |
 |---|---|---|
-| ![Pending review cards in Personal AI Memory](docs/screenshots/01-pending.png) | ![Confirmed memories in Personal AI Memory](docs/screenshots/02-records.png) | ![Data and export settings in Personal AI Memory](docs/screenshots/03-data.png) |
+| ![Pending review cards in Personal AI Notebook](docs/screenshots/01-pending.png) | ![Confirmed memories in Personal AI Notebook](docs/screenshots/02-records.png) | ![Data and export settings in Personal AI Notebook](docs/screenshots/03-data.png) |
 
 The explicit plaintext-export confirmation dialog is in [`docs/screenshots/04-export-confirm.png`](docs/screenshots/04-export-confirm.png).
 
 In a DSH conversation, a proposed `about_owner` memory appears directly as an inline confirmation card. Nothing is written to confirmed memory until you click **同意记下**. This is a real demo capture:
 
-<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="Inline Personal AI Memory confirmation card in a DSH conversation" width="880">
+<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="Inline Personal AI Notebook confirmation card in a DSH conversation" width="880">
 
 ## How it works
 
@@ -64,7 +68,7 @@ DSH plugin (packages/dsh-plugin)      or the on-demand native Windows notebook w
 - **One store, one transaction boundary.** Records, versions, proposals, audit metadata, and settings live in the same encrypted SQLite database. A change commits in a single transaction; there are no scattered Markdown truth files or cross-file rename dances. SQLite WAL handles crash recovery.
 - **Content encryption.** Memory fields are sealed with XChaCha20-Poly1305 before being written. Associated data binds ciphertext to `vault | record | version | purpose`, so ciphertext cannot be swapped between records or versions. Requires the current Windows DPAPI user context to unwrap the stored key, or an explicitly supplied `PAI_MASTER_KEY` / `PAI_RECOVERY_KEY` for development and recovery.
 - **Key protection.** On Windows the vault master key is wrapped with DPAPI (`CurrentUser`) in `key.dpapi`, so daily unlocking is automatic and needs no key from the user. A disaster-recovery channel for when DPAPI cannot open `key.dpapi` stays in the core; it is not part of installation and is never printed into chat or logs.
-- **Search without plaintext spill.** The FTS5 full-text index lives in an in-memory SQLite database built from decrypted active records after unlock, and refreshed before reads when another process committed to the vault. If the incremental in-memory update fails after a commit, Core rebuilds the index from the decrypted records. No term-level index is written to disk. Search uses Unicode tokenization plus CJK bigrams so short Chinese queries work. The installer and DSH plugin ship a local, offline, quantized multilingual embedding model (`blink-multilingual-64M-int8`, MinishLab's MIT-licensed open model) that adds paraphrase recall from in-process memory and fuses it conservatively with lexical ranks; the weights contain no user memories, and vectors are never written to disk or sent over the network. If the model is missing or cannot load, lexical search remains available with an explicit warning. `PERSONALAI_DISABLE_SEMANTIC=1` turns the semantic layer off; `PERSONALAI_SEMANTIC_MODEL` points to another model directory.
+- **Search without plaintext spill.** The FTS5 full-text index lives in an in-memory SQLite database built from decrypted active records after unlock. Search uses Unicode tokenization plus CJK bigrams so short Chinese queries work. The DSH plugin also offers an optional local offline quantized model (`blink-multilingual-64M-int8`, MinishLab's MIT-licensed model): it is not downloaded or enabled by default. Download and switch it on in **Settings & switches** to add paraphrase recall from in-process memory; switch it off to use lexical search only. The weights contain no user memories, and vectors are never written to disk or sent over the network. Downloads check the size and SHA-256 of every file; turning the switch off does not delete the model. `PERSONALAI_DISABLE_SEMANTIC=1` turns the semantic layer off; `PERSONALAI_SEMANTIC_MODEL` points to another model directory.
 - **Soft delete first.** Deleting a record moves it to the recycle bin; purging removes the record and its versions, and drops it from the in-memory index. Existing plaintext exports are outside the vault's reach and are called out in the UI.
 - **Metadata-only audit trail.** Audit entries carry event metadata and keyed fingerprints, never memory text. Fingerprints use a vault-derived HMAC key rather than an unkeyed hash of low-entropy content.
 - **Portable formats are not the database.** Plaintext Markdown export exists for portability and manual archiving, with a clear warning. Encrypted backup/restore and Markdown round-trip import remain roadmap items and are not part of this preview.
@@ -182,7 +186,7 @@ Agent-facing tools never include approve, reject, edit, export, delete, or purge
 
 `packages/dsh-plugin` turns the vault into a DSH notebook experience:
 
-- A **Personal AI Memory** settings page with **待你确认 / 已记住 / 数据与导出**.
+- A **Personal AI Notebook** settings page with **待你确认 / 已记住 / 数据与导出**.
 - Human-readable review cards showing proposed content, reasoning, sensitivity, and the owning agent; plus confirmed-memory add/edit, trash, restore, permanent purge, and version history.
 - A **数据与导出** view showing vault location, size, integrity verification result, agent visibility, and explicit plaintext Markdown export. There is no encrypted backup/restore button yet; export only writes `.md` files after confirmation.
 - Automatic recall through DSH's `system-prompt/assemble` hook: the host asks the owner-configured Core for a fresh recall pack on each assembly, using the latest genuine owner message, and injects it only when non-empty. Packs use the authorized agent token and are never cached across approval/rejection. Diagnostics expose call metadata only, never memory bodies, tokens, or keys.
@@ -195,11 +199,11 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 **Implemented and exercised on a development vault**
 
 - Rust core: encrypted vault create/unlock, record add/edit/trash/restore/purge, version history, proposals, metadata-only audit chain, verification, and plaintext Markdown export.
-- In-memory CJK bigram FTS5 recall/search plus the bundled local semantic model for paraphrase recall and hybrid ranking; explicit warnings with lexical fallback if the model or in-memory index is unavailable. Sensitivity enforcement, per-agent tokens, owner-only governance.
+- In-memory CJK bigram FTS5 recall/search; the DSH plugin can download an optional local semantic model on demand and adds paraphrase recall and hybrid ranking only while its switch is on (lexical only when off or not downloaded). Sensitivity enforcement, per-agent tokens, owner-only governance.
 - Four memory categories: about the owner, work experience, projects and decisions, and recent happenings. Only confirmed, non-private owner-profile records enter the resident core layer, capped at 30% of the recall budget. Unconfirmed, private / restricted, or ungranted records are never injected. Legacy AI-persona records are retired and quarantined.
 - Stdio MCP handshake, tool listing, propose → owner review → approve/reject flow, read tools, withdraw.
 - DSH plugin: settings notebook UI, automatic recall, pending review decisions, confirmed-memory editor, plaintext export, and local diagnostics.
-- DSH auto-distillation: after each reply finishes, the current DSH model runs in the background over only the latest genuine exchange, keeps at most 2 reusable work-experience / project-decision / recent-happening notes, checks title duplicates, and stores them directly as `unverified` ordinary work memories. It never blocks the reply and never touches owner-profile, private, edit, or delete operations. `autoExtract: false` turns it off; diagnostics count runs and returned IDs only. Rust unit tests and a full plugin mock pass; the live model call inside the restarted DSH still needs acceptance.
+- DSH auto-distillation (off by default): when enabled in settings, after each reply finishes the current DSH model runs in the background over only the latest genuine exchange, keeps at most 2 reusable work-experience / project-decision / recent-happening notes, checks duplicates against remembered records and pending proposals, and submits them **only as new proposals in Waiting for you**. They are not searchable until you approve, after which they become remembered `user_confirmed` memories. It never blocks the reply and never touches owner-profile, private, edit, or delete operations. A separate **in-chat reminder** switch controls whether the same pending card appears under the latest reply; it defaults to off (results only appear in the settings page's Waiting for you section), turns off with the master switch, and never adds a separate assistant message. Diagnostics expose counts, proposal IDs and status only. Rust unit tests and plugin mock flows pass; the live model call inside the restarted DSH still needs acceptance.
 - Direct AI work-memory notes: `remember_memory` is immediately searchable but stays `unverified`; the settings page shows an amber "AI 自记 · 未核验" badge and a **核验** button. Owner verification preserves the original AI author.
 - Native Windows notebook window (`src/bin/personalai_notebook.rs`, separate from the core quick-start): run from the repo root with `cargo run --release --bin personalai-notebook -- --vault "$env:LOCALAPPDATA\PersonalAI\vault"` (it needs the bundled `assets/` icons). Its five notebooks were manually checked against the production vault: **Pending review** (before/after diff with approve/reject), and **About you / Work experience / Projects & decisions / Recent happenings** (record text, tags, local dates, and trust badges). It is a native read-and-review surface; editing stays in the settings page or CLI. The window is on demand: the owner can ask an AI to call the `open_notebook` MCP tool (which brings an existing window to the front), or launch it directly. There is no tray residency; **closing the window exits it and clears the in-memory plaintext index**. The four confirmed notebooks have a search box at the top: it filters the current notebook as you type across title, body, project name and tags. Space-separated terms must all match (AND); Latin text is case-insensitive. The count shows "找到 N / 总数 条" (matches / total); both panes show empty states when nothing matches, and clicking `×` or switching notebooks clears the query. Filtering runs only over decrypted records in memory and adds no on-disk index. This tray-free, search-enabled revision compiles, passes unit tests, and was exercised against the production vault: closing the window exits the process, and typing `备份` in About you returns `2 / 17`.
 

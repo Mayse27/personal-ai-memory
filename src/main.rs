@@ -59,12 +59,17 @@ fn main() {
             personalai::mcp::serve(&mut v, &agent)
         })(),
         "propose" => (|| {
-            let dir = args.get(1).ok_or("usage: personalai propose <dir> --token T '<json>'")?;
+            let dir = args.get(1).ok_or("usage: personalai propose <dir> --token T  (ProposalIn JSON on stdin or '<json>')")?;
             let token = token_from(&args)?;
-            let j = args.iter().skip(2).find(|a| a.trim_start().starts_with('{')).ok_or("JSON proposal missing")?;
+            let input: ProposalIn = if let Some(j) = args.iter().skip(2).find(|a| a.trim_start().starts_with('{')) {
+                serde_json::from_str(j).map_err(|x| x.to_string())?
+            } else {
+                let mut raw = String::new();
+                std::io::stdin().read_to_string(&mut raw).map_err(|x| x.to_string())?;
+                serde_json::from_str(&raw).map_err(|x| x.to_string())?
+            };
             let mut v = open(dir)?;
             let agent = v.authenticate(&token)?;
-            let input: ProposalIn = serde_json::from_str(j).map_err(|x| x.to_string())?;
             println!("{}", v.propose(&agent, &input)?);
             Ok(())
         })(),

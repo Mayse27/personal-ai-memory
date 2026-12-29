@@ -4,6 +4,6 @@
       config:
         demo: false
         autoRecall: true
-        autoExtract: true
+        autoExtract: false
         recallBudget: 6000
         agentToken: ''

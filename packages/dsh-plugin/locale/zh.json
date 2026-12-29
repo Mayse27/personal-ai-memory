@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Personal AI Memory",
-    "description": "在设置里审阅 AI 提议的长期记忆、自己增改删，并把相关记忆自动召回进对话；数据保存在本机加密记忆库。",
+    "title": "Personal AI 小本本",
+    "description": "AI 记得住，你管得住。给 DSH 的本地加密长期记忆：自动想起相关经验；离线语义模型默认不下载，设置里按需开启。后台提炼默认关闭，线索只进「待你确认」，你点头才进「已记住」。",
     "detail": "docs/DETAIL.md"
   }
 }

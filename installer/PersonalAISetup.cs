@@ -13,9 +13,9 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Personal AI 小本本 · 安装程序")]
-[assembly: AssemblyProduct("Personal AI Memory")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+[assembly: AssemblyProduct("Personal AI 小本本")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]
 
 namespace PersonalAISetup
 {
@@ -40,8 +40,7 @@ namespace PersonalAISetup
 
     internal sealed class Installer
     {
-        public const string ProductVersion = "0.5.0";
-        public const string SemanticModelName = "blink-multilingual-64M-int8";
+        public const string ProductVersion = "0.6.0";
         public const string ServerName = "personal-ai-memory";
         private readonly Options o;
         private readonly JavaScriptSerializer ser = new JavaScriptSerializer();
@@ -399,13 +398,10 @@ namespace PersonalAISetup
 
         public static long CountFreshFootprint(Assembly asm)
         {
-            // Two binaries + the optional local semantic model + the icon +
-            // the empty encrypted vault created by `init`.
+            // Two binaries + the icon + the empty encrypted vault created by
+            // `init`. The optional semantic model is downloaded separately.
             long bytes = Gunzip(asm, "core.gz").LongLength
                        + Gunzip(asm, "notebook.gz").LongLength
-                       + Gunzip(asm, "model-config.gz").LongLength
-                       + Gunzip(asm, "model-weights.gz").LongLength
-                       + Gunzip(asm, "model-tokenizer.gz").LongLength
                        + 53248L;
             using (Stream icon = asm.GetManifestResourceStream("personalai.ico"))
             {
@@ -462,15 +458,8 @@ namespace PersonalAISetup
                 Dbg("core done " + installed["core"]);
                 installed["notebook"] = PutBinary(asm, "notebook.gz", notebookPath, "binaries/personalai-notebook.exe");
                 Dbg("notebook done " + installed["notebook"]);
-                // Local semantic recall is optional at runtime, but the normal
-                // installer ships the model so "works out of the box" includes
-                // paraphrase recall rather than only exact-keyword search.
-                string modelDir = Path.Combine(o.AppDir, "models", SemanticModelName);
-                Directory.CreateDirectory(modelDir);
-                installed["semantic_config"] = PutBinary(asm, "model-config.gz", Path.Combine(modelDir, "config.json"), "models/" + SemanticModelName + "/config.json");
-                installed["semantic_weights"] = PutBinary(asm, "model-weights.gz", Path.Combine(modelDir, "model.safetensors"), "models/" + SemanticModelName + "/model.safetensors");
-                installed["semantic_tokenizer"] = PutBinary(asm, "model-tokenizer.gz", Path.Combine(modelDir, "tokenizer.json"), "models/" + SemanticModelName + "/tokenizer.json");
-                Dbg("semantic model done");
+                // The optional semantic model is intentionally not embedded:
+                // the plugin settings download it only when the owner asks.
                 PutIcon(asm);
                 Dbg("icon done");
                 result["installed"] = installed;
@@ -640,7 +629,7 @@ namespace PersonalAISetup
             divider.SetBounds(40, 103, 640, 1);
             Controls.Add(divider);
 
-            AddLabel(this, "把常用 AI 的长期记忆，装在这台电脑上。", 40, 123, 640, 32, 16f, FontStyle.Bold, ink);
+            AddLabel(this, "让常用 AI 记得住，也让你管得住。", 40, 123, 640, 32, 16f, FontStyle.Bold, ink);
             Label intro = AddLabel(this, "装好小本本窗口、桌面入口和加密记忆库，并连接已安装的 Codex、Claude Code、Antigravity。\n只用 DSH？DSH 直接用插件，不用下这个安装包。已有记忆和配置会保留。", 40, 160, 640, 50, 10f, FontStyle.Regular, sub);
             intro.AutoEllipsis = false;
 

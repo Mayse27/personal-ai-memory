@@ -2,7 +2,7 @@ name: "Mayse27/personal-ai-memory#dsh-plugin"
 category: memory
 url: "https://github.com/Mayse27/personal-ai-memory/tree/main/packages/dsh-plugin"
 icon: "https://raw.githubusercontent.com/Mayse27/personal-ai-memory/main/assets/icon-180.png"
-tarball: "https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/personalai-dsh.tgz"
+tarball: "https://github.com/Mayse27/personal-ai-memory/releases/download/v0.6.0/personalai-dsh.tgz"
 description:
-  en: "Local encrypted long-term memory for DSH: review AI-proposed memories, inject lexical and offline-semantic recall, and let the current model distill reusable work notes in the background."
-  zh: "给 DSH 用的本地加密长期记忆：审阅 AI 提议的记忆，自动做词法＋离线语义召回，并让当前模型在后台提炼可复用的工作记忆。"
+  en: "Your AI remembers. You stay in control. Local encrypted memory for DSH with automatic recall. Optional on-device semantic search is downloaded only when you switch it on; background notes are off by default and wait in Pending for your approval."
+  zh: "AI 记得住，你管得住。给 DSH 的本地加密长期记忆：自动想起相关经验；离线语义模型默认不下载，设置里按需开启。后台提炼默认关闭，线索只进「待你确认」，你点头才进「已记住」。"

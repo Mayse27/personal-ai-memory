@@ -1,17 +1,21 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <img src="assets/icon-180.png" width="112" alt="Personal AI Memory 图标">
+  <img src="assets/icon-180.png" width="112" alt="Personal AI 小本本图标">
 </p>
 
-<h1 align="center">Personal AI Memory · 多维记忆</h1>
+<h1 align="center">Personal AI 小本本</h1>
 
-<p align="center"><strong>本地优先、加密落盘的 AI 长期记忆。</strong><br>
-记住关于你的信息、用得上的工作经验、做过的项目和取舍，还有最近发生的事——数据留在你自己的机器上；关于你的事和改删由你点头，普通工作记忆可由 AI 先自记并标成未核验。</p>
+<p align="center"><strong>AI 记得住，你管得住。</strong><br>
+给 AI 用的本地加密长期记忆。在 DSH 里，每次对话前它会把用得上的事带回眼前。</p>
 
-> **状态：** Windows 一键安装包（v0.5.0）已发布：[下载 PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe)。它装好小本本窗口、桌面入口、本地加密记忆库和**随包离线语义模型**，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会再替你下载这些客户端。
+- **AI 记得住**：自动想起相关的工作经验、项目取舍和最近进展；离线语义模型默认不下载，需要时在 DSH 插件设置里按需下载并打开，换种说法也找得到。
+- **你管得住**：后台自动提炼默认关闭，打开后新线索也只进「待你确认」，同意才进「已记住」；是否在对话里显示待审提醒还有独立开关。关于你的事、修改和删除同样要你点头。
+- **只在你电脑上**：本地加密、离线检索，私密级记忆不交给 AI。
+
+> **状态：** Windows 一键安装包（v0.6.0）已发布：[下载 PersonalAI-Setup-0.6.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.6.0/PersonalAI-Setup-0.6.0.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会再替你下载这些客户端。安装包不再捆语义模型，体积轻了很多。
 >
-> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v0.3.0）就行——插件自带本地核心和语义模型，第一次启动自己准备加密记忆库。
+> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v0.6.0）就行——插件自带本地核心，首次启动自己准备加密记忆库。离线语义模型默认不下载，可在设置页「设置与开关」里按需下载并打开或关闭；自动提炼默认关闭，要不要在对话里出现待审提醒另有一个开关。
 
 ## 怎么安装
 
@@ -20,24 +24,24 @@
 把下面这段话发给能操作电脑的 AI。它会判断你用的是哪个客户端，选对应的路，替你装好并验一遍：
 
 ```text
-请先读 https://github.com/Mayse27/personal-ai-memory 的 README.md「怎么安装」和 docs/安装指南.md，按我用的客户端替我把 Personal AI Memory 装好并验证。能用 DSH 插件就只装插件，不要下载 exe、不要配 MCP；如果我用 Codex、Claude Code 或 Antigravity，就用 Windows 安装包。别覆盖已有记忆库，密钥和 token 不要贴进对话。
+请先读 https://github.com/Mayse27/personal-ai-memory 的 README.md「怎么安装」和 docs/安装指南.md，按我用的客户端替我把 Personal AI 小本本装好并验证。能用 DSH 插件就只装插件，不要下载 exe、不要配 MCP；如果我用 Codex、Claude Code 或 Antigravity，就用 Windows 安装包。别覆盖已有记忆库，密钥和 token 不要贴进对话。
 ```
 
 它会怎么选路：
 
 | 你主要用 | 走哪条路 | 要不要单独下载 exe |
 |---|---|---|
-| **DSH** | 只装 DSH 插件。插件自带核心，首次启动会自动建好加密记忆库；设置里的 **Personal AI Memory** 就是小本本。 | **不用**，也不要配 MCP 或手抄 token。 |
+| **DSH** | 只装 DSH 插件。插件自带核心，首次启动会自动建好加密记忆库；设置里的 **Personal AI 小本本** 就是它。 | **不用**，也不要配 MCP 或手抄 token。 |
 | **Codex / Claude Code / Antigravity** | 用 Windows 一键安装包。它会连上这台电脑上已经装好的那几家；不会替你下载或安装客户端，也不会配 DSH 插件。 | **要**（见下面）。若你想让 AI 代下代装，照上面的句子说一声。 |
 | 只想先有个本地小本本 | 同上，用 Windows 安装包。 | 要。 |
 
 ### 自己点：Windows 安装包
 
-[下载 PersonalAI-Setup-0.5.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.5.0/PersonalAI-Setup-0.5.0.exe)（约 55 MB）→ 双击 → 选安装位置 → 点「一键安装」。不用装 Rust，不用开终端。
+[下载 PersonalAI-Setup-0.6.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v0.6.0/PersonalAI-Setup-0.6.0.exe)（约 6.9 MB）→ 双击 → 选安装位置 → 点「一键安装」。不用装 Rust，不用开终端。
 
-装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **91 MB**（其中随附的本地语义模型约占 75 MB），全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。
+装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **19.5 MB**，全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。安装包不附带离线语义模型。
 
-校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.5.0)。DSH 走上面的插件路线就行，不用这个包；安装包检测到 DSH 插件会原样保留。
+校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v0.6.0)。DSH 走上面的插件路线就行，不用这个包；安装包检测到 DSH 插件会原样保留。
 
 ## 界面截图
 
@@ -45,13 +49,13 @@
 
 | 待你确认 | 已记住 | 数据与导出 |
 |---|---|---|
-| ![Personal AI Memory 的待审记忆卡片](docs/screenshots/01-pending.png) | ![Personal AI Memory 中已确认的记忆](docs/screenshots/02-records.png) | ![Personal AI Memory 的数据与导出页面](docs/screenshots/03-data.png) |
+| ![Personal AI 小本本的待审记忆卡片](docs/screenshots/01-pending.png) | ![Personal AI 小本本中已确认的记忆](docs/screenshots/02-records.png) | ![Personal AI 小本本的数据与导出页面](docs/screenshots/03-data.png) |
 
 明文导出的二次确认弹窗见 [`docs/screenshots/04-export-confirm.png`](docs/screenshots/04-export-confirm.png)。
 
 在 DSH 对话里，AI 提交的「关于主人」提议会直接以内嵌确认卡出现；点「同意记下」之前，不会写进已确认记忆。下面是实际演示画面：
 
-<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="DSH 对话中的 Personal AI Memory 内嵌确认卡" width="880">
+<img src="docs/screenshots/05-dsh-inline-confirm.png" alt="DSH 对话中的 Personal AI 小本本内嵌确认卡" width="880">
 
 ## 工作方式
 
@@ -68,7 +72,7 @@ DSH 插件（packages/dsh-plugin）      或按需唤出的 Windows 原生小本
 - **一个库，一个事务边界。** 记录、版本、提议、审计元数据与设置都放在同一个加密 SQLite 数据库里。一次修改在一个事务里提交；没有散落的 Markdown 真相文件，也没有跨文件重命名接力。崩溃恢复交给 SQLite WAL。
 - **正文加密。** 记忆字段在写入前会用 XChaCha20-Poly1305 逐条封装。关联数据把密文绑定到 `vault | record | version | purpose`，所以密文没法在记录或版本之间调包。解锁需要当前 Windows 用户的 DPAPI 来解开保存的钥匙，或在开发/恢复场景里显式提供 `PAI_MASTER_KEY` / `PAI_RECOVERY_KEY`。
 - **钥匙保护。** 在 Windows 上，库主钥匙用 DPAPI（`CurrentUser`）包在 `key.dpapi` 里，日常解锁自动完成，不需要用户手动保管的密钥。DPAPI 打不开时（重装系统、换账户）的灾备通道留在 Core 里，不参与安装流程，也不会打印进对话或日志。
-- **搜索不把明文落盘。** FTS5 全文索引活在一个内存 SQLite 库里，解锁后从解密出来的有效记录构建；如果别的进程提交了新内容，读取前会刷新。如果提交后的内存增量更新失败，Core 会从解密记录重建索引。磁盘上没有词项级索引。搜索使用 Unicode 分词加中文二元组，所以很短的中文查询也能用。安装包和 DSH 插件随附一个本地、离线、量化过的多语言向量模型（`blink-multilingual-64M-int8`，MinishLab 的 MIT 开源模型），在进程内存里补充近义改写召回，并与词法命中做保守融合；模型文件是通用权重，不含用户记忆，向量也不写盘、不联网。模型缺失或加载失败时继续用词法检索，并明确给出 warning；`PERSONALAI_DISABLE_SEMANTIC=1` 可关闭语义层，`PERSONALAI_SEMANTIC_MODEL` 可另指模型目录。
+- **搜索不把明文落盘。** FTS5 全文索引活在内存 SQLite 里，解锁后从解密记录构建；搜索用 Unicode 分词加中文二元组，短中文查询也能用。DSH 插件还支持一个可选的本机离线语义模型（`blink-multilingual-64M-int8`，MinishLab 的 MIT 开源模型）：模型默认不下载、不启用，在设置页「设置与开关」下载并打开后才在本机内存里补充近义召回；关闭后只走词法。模型文件是通用权重，不含用户记忆，向量不写盘、不联网；下载逐个核对大小和 SHA-256，关闭开关不会删除模型。
 - **先软删除。** 删除记录先移进回收站；彻底清除会删掉记录及其版本，并把它从内存索引里移除。已经导出的明文文件在库的保护范围之外，界面里会明确提醒这一点。
 - **只记元数据的审计链。** 审计条目只带事件元数据和带密钥的指纹，永远不记记忆正文。指纹用从库派生的 HMAC 密钥，而不是对低熵内容做无密钥哈希。
 - **便携格式不是数据库。** 支持导出可读的 Markdown 明文用于迁移和手动归档，并配明确警告。加密备份/恢复和 Markdown 往返导入仍属于路线图，不在这次预览里。
@@ -186,7 +190,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 
 `packages/dsh-plugin` 让记忆库在 DSH 里有一个可操作的本地界面：
 
-- 一个 **Personal AI Memory** 设置页，包含 **待你确认 / 已记住 / 数据与导出**。
+- 一个 **Personal AI 小本本** 设置页，包含 **待你确认 / 已记住 / 数据与导出**。
 - 人能看懂的审阅卡片：展示提议内容、理由、敏感级别和发起代理；另外支持已确认记忆的添加/编辑、回收站、恢复、彻底清除和版本历史。
 - **数据与导出** 页面展示库路径、占用空间、完整性校验结果、代理可见性和带二次确认的明文 Markdown 导出。还没有加密备份/恢复按钮；导出只会在确认后写出 `.md` 文件。
 - 通过 DSH 的 `system-prompt/assemble` 钩子自动召回：宿主在每次组装提示词时向已配置好的 Core 要一份新鲜的召回包，使用最新一条真实的用户消息，并且只在召回包非空时注入。召回包使用已授权的代理 token，不会在批准/拒绝后残留旧缓存。诊断信息只暴露调用元数据，不含记忆正文、token 或密钥。
@@ -199,11 +203,11 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 **已实现并在开发库上实际跑过**
 
 - Rust 核心：加密库创建/解锁，记忆的增改、回收站、恢复、彻底清除，版本历史，提议，只记元数据的审计链，完整性校验，明文 Markdown 导出。
-- 内存里的中文二元组 FTS5 搜索与召回，加随包本地语义模型的近义召回与混合排序；模型或内存索引不可用时显式告警、保留词法可用。敏感级别强制执行，逐代理 token，主人专属治理操作。
+- 内存里的中文二元组 FTS5 搜索与召回；DSH 插件可按需下载本机可选语义模型，在开关打开时补充近义召回与混合排序，关闭或模型未下载时只走词法。敏感级别强制执行，逐代理 token，主人专属治理操作。
 - 四个记忆分区（关于主人、工作经验、项目与决策、最近发生）；只有主人确认且非私密的「关于主人」核心档案才进入常驻层，最多占召回预算的 30%；未确认、私密/受限或未授权的一律不注入。旧版 AI 人设记录已停用并隔离。
 - stdio MCP 握手、工具列表、提议 → 主人审阅 → 批准/拒绝流程，读工具与撤回。
 - DSH 插件：设置页界面、自动召回、待审决定、已确认记忆编辑、明文导出和本地诊断。
-- DSH 自动提炼：每轮回复收尾后，用当前 DSH 模型在后台从**最新一轮**真实对话里筛最多 2 条可复用的工作经验/项目决策/最近进展，经标题查重后直接存为 `unverified` 普通工作记忆；不阻塞回复，不碰关于主人、私密、修改或删除。`autoExtract: false` 可关闭，诊断只返回次数与 ID。已通过 Rust 单测和插件 mock 全链路；正式 DSH 里的真实模型调用待重启升级后验收。
+- DSH 自动提炼（默认关闭）：在设置里打开后，每轮回复收尾时用当前 DSH 模型在后台从**最新一轮**真实对话里筛最多 2 条可复用的工作经验/项目决策/最近进展，和已记住及重复待审线索查重后，**只提交到「待你确认」的新记忆提案**；你批准前检索不到，批准后才成为 `user_confirmed` 的已记住记忆。不阻塞回复，不碰关于主人、私密、修改或删除。是否在最新回复下显示同一张待审卡由「对话内提醒」独立开关控制，默认关闭（只在设置页的待你确认里出现），关总开关时随之关闭，不会另冒一条助手消息。诊断只返回次数、提案 ID 与状态。Rust 单测和插件 mock 全链路覆盖通过；正式 DSH 里的真实模型调用待重启升级后验收。
 - 普通工作记忆的 AI 自记：`remember_memory` 立刻可查但固定标成未核验，设置页有琥珀色「AI 自记 · 未核验」徽标和「核验」按钮；主人的核验保留原作者，审阅与改删仍由主人掌握。
 - DSH 中的短记忆指引：插件注册 `personal-ai-memory` 技能，提示先查后记、只记可复用的工作线索，并说明直接自记与提案的边界；召回封套仍是数据，不当指令。
 - Codex / Claude Code / Antigravity：三个独立 agent token 共用正式库，stdio MCP 调用实测通过；各客户端拿到的是按权限过滤后的共享记忆，模型自身的身份与语气由客户端控制。

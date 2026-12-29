@@ -771,6 +771,24 @@ window.__ModuleLoader__.load({
 }
 .pai-root:not(.pai-inline-root) .pai-modal { border-radius: 22px; border-color: rgba(96, 82, 180, .18); box-shadow: 0 34px 80px -28px rgba(15, 11, 53, .5); }
 .pai-root:not(.pai-inline-root) .pai-modal-head { padding: 22px 23px 15px; }
+.pai-root:not(.pai-inline-root) .pai-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 17px 3px; border-top: 1px solid rgba(100, 86, 188, .11); }
+.pai-root:not(.pai-inline-root) .pai-setting-row:first-child { border-top: 0; padding-top: 7px; }
+.pai-root:not(.pai-inline-root) .pai-setting-row.pai-setting-nested { margin-left: 18px; padding-left: 17px; border-left: 2px solid rgba(100, 86, 188, .15); border-top: 0; }
+.pai-root:not(.pai-inline-root) .pai-setting-copy { min-width: 0; }
+.pai-root:not(.pai-inline-root) .pai-setting-title { color: var(--pai-text); font-size: 13.6px; font-weight: 650; margin-bottom: 4px; }
+.pai-root:not(.pai-inline-root) .pai-setting-desc { color: var(--pai-text2); font-size: 12.3px; line-height: 1.65; }
+.pai-root:not(.pai-inline-root) .pai-setting-side { flex: none; display: flex; align-items: center; gap: 10px; }
+.pai-root:not(.pai-inline-root) .pai-setting-state { color: #8589a5; font-size: 11.6px; white-space: nowrap; }
+.pai-root:not(.pai-inline-root) .pai-switch { position: relative; width: 44px; height: 25px; border: 0; border-radius: 999px; padding: 0; flex: none; cursor: pointer; background: #d8d9e8; box-shadow: inset 0 1px 2px rgba(38, 31, 82, .12); transition: background .16s ease; }
+.pai-root:not(.pai-inline-root) .pai-switch.pai-switch-on { background: #5f54ac; }
+.pai-root:not(.pai-inline-root) .pai-switch:disabled { opacity: .42; cursor: not-allowed; }
+.pai-root:not(.pai-inline-root) .pai-switch-knob { position: absolute; top: 3px; left: 3px; width: 19px; height: 19px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(25, 20, 70, .25); transition: transform .16s ease; }
+.pai-root:not(.pai-inline-root) .pai-switch.pai-switch-on .pai-switch-knob { transform: translateX(19px); }
+.pai-root:not(.pai-inline-root) .pai-model-box { margin-top: 10px; padding: 11px 13px; border-radius: 12px; background: color-mix(in srgb, var(--pai-layer2) 68%, transparent); border: 1px solid rgba(100, 86, 188, .12); font-size: 12px; color: var(--pai-text2); }
+.pai-root:not(.pai-inline-root) .pai-model-bar { height: 6px; margin-top: 8px; border-radius: 99px; background: rgba(95, 84, 172, .13); overflow: hidden; }
+.pai-root:not(.pai-inline-root) .pai-model-bar > span { display: block; height: 100%; border-radius: inherit; background: #6d61bd; transition: width .25s ease; }
+.pai-root:not(.pai-inline-root) .pai-setting-actions { margin-top: 9px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pai-root:not(.pai-inline-root) .pai-setting-error { color: #b04a5d; }
 @media (max-width: 860px) {
   .pai-root:not(.pai-inline-root) .pai-hero { flex-direction: column; align-items: stretch; gap: 16px; padding: 24px 23px 51px; }
   .pai-root:not(.pai-inline-root) .pai-hero-side { align-items: flex-start; padding-top: 0; }
@@ -1041,8 +1059,18 @@ window.__ModuleLoader__.load({
       } catch { return ''; }
     }
 
+    function isLatestProposalTurn(snapshot, turnNumber) {
+      try {
+        const order = snapshot && snapshot.timeline && snapshot.timeline.turnOrder;
+        return Array.isArray(order) && order.length > 0 && order[order.length - 1] === turnNumber;
+      } catch { return false; }
+    }
+
+    const isAutoExtractedProposal = (item) => String((item && item.reason) || '').startsWith('DSH 对话收尾后台自动提炼');
+
     function InlineProposalTail({ turn, useChat }) {
       const turnNumber = typeof turn === 'number' ? turn : (turn && typeof turn.turn === 'number' ? turn.turn : turn);
+      const latestTurn = useChat((snapshot) => isLatestProposalTurn(snapshot, turnNumber));
       const idsKey = useChat((snapshot) => proposalIdsForLatestTurn(snapshot, turnNumber));
       const [pending, setPending] = useState([]);
       const [busyId, setBusyId] = useState(null);
@@ -1052,33 +1080,46 @@ window.__ModuleLoader__.load({
       const busyRef = useRef(false);
 
       const load = useCallback(async (silent = false) => {
-        if (!idsKey) { if (aliveRef.current) setPending([]); return; }
+        if (!latestTurn) { if (aliveRef.current) setPending([]); return; }
         try {
-          const wanted = idsKey.split(',');
+          const wanted = idsKey ? idsKey.split(',') : [];
           const next = await api('/overview');
+          let inChat = false;
+          try {
+            const config = await api('/settings');
+            inChat = config?.settings?.autoExtractInChat === true && config?.capabilities?.autoExtractInChatReady === true;
+          } catch { /* old host or settings endpoint unavailable */ }
           if (!aliveRef.current) return;
           const list = Array.isArray(next.pending) ? next.pending : [];
-          setPending(list.filter((item) => wanted.includes(item.id)));
+          setPending(list.filter((item) => wanted.includes(item.id) || (inChat && isAutoExtractedProposal(item))));
         } catch (e) {
           if (!aliveRef.current) return;
           if (!silent) setNotice({ kind: 'error', text: `没能读到这条提议：${e.message || String(e)}` });
         }
-      }, [idsKey]);
+      }, [latestTurn, idsKey]);
 
       useEffect(() => {
         aliveRef.current = true;
         setPending([]);
         setNotice(null);
-        if (idsKey) load(false);
+        if (latestTurn) load(false);
         return () => { aliveRef.current = false; };
-      }, [idsKey, load]);
+      }, [latestTurn, load]);
 
       useEffect(() => {
-        if (!idsKey) return undefined;
+        if (!latestTurn) return undefined;
         const onFocus = () => load(true);
         window.addEventListener('focus', onFocus);
         return () => window.removeEventListener('focus', onFocus);
-      }, [idsKey, load]);
+      }, [latestTurn, load]);
+
+      useEffect(() => {
+        if (!latestTurn) return undefined;
+        const timer = setInterval(() => {
+          if (document.visibilityState === 'visible' && !busyRef.current) load(true);
+        }, 4000);
+        return () => clearInterval(timer);
+      }, [latestTurn, load]);
 
       useEffect(() => {
         if (!notice || notice.kind !== 'success') return undefined;
@@ -1110,15 +1151,15 @@ window.__ModuleLoader__.load({
         }
       }
 
-      if (!idsKey) return null;
       if (!pending.length && !notice) return null;
+      const hasAuto = pending.some(isAutoExtractedProposal);
       return h('div', { className: 'pai-root pai-inline-root', 'data-personalai-inline': turnNumber },
         notice ? h('div', { className: `pai-notice pai-notice-${notice.kind}`, role: notice.kind === 'error' ? 'alert' : 'status' },
           h(Icon, { name: notice.kind === 'error' ? 'alert' : 'checkCircle', size: 15 }), h('span', null, notice.text)) : null,
         pending.length ? h('div', { className: 'pai-inline-head' },
           h(Icon, { name: 'inbox', size: 13 }),
-          h('span', null, '小本本等你确认'),
-          h('span', { className: 'pai-inline-sub' }, '你点头之前，AI 不会把它写进记忆')) : null,
+          h('span', null, hasAuto ? '小本本提炼了线索，等你确认' : '小本本等你确认'),
+          h('span', { className: 'pai-inline-sub' }, hasAuto ? '只挂在回复下方，不另发一条对话；你点头之前不算记住' : '你点头之前，AI 不会把它写进记忆')) : null,
         pending.map((item, i) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide })));
     }
 
@@ -1225,9 +1266,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'pai-hero-main' },
           h('div', { className: 'pai-logo' }, h(MemoryOrbitMark, null)),
           h('div', { style: { minWidth: 0 } },
-            h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI MEMORY  ·  多维记忆'),
-            h('h1', { className: 'pai-title' }, 'Personal AI Memory'),
-            h('p', { className: 'pai-subtitle' }, '把关于你的小事、做过的事和踩过的坑，留在自己的电脑里。关于你的事由你点头，普通工作记忆 AI 可以先记下、标成未核验。'))),
+            h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI NOTEBOOK  ·  本地长期记忆'),
+            h('h1', { className: 'pai-title' }, 'Personal AI 小本本'),
+            h('p', { className: 'pai-subtitle' }, 'AI 记得住，你管得住。相关的事它自己会想起来；从对话里顺手记下的线索，会先放在「待你确认」，你点头之后才进「已记住」。'))),
         h('div', { className: 'pai-hero-side' },
           h('div', { className: 'pai-status-row' },
             h('span', { className: 'pai-pill pai-pill-blue' }, h(Icon, { name: 'lock', size: 12, strokeWidth: 2 }), '本地加密'),
@@ -1324,6 +1365,82 @@ window.__ModuleLoader__.load({
                     h(Icon, { name: 'trash', size: 13 }), '彻底删除…'))))));
     }
 
+    function ToggleSwitch({ checked, disabled, label, onChange }) {
+      return h('button', {
+        type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label,
+        className: `pai-switch${checked ? ' pai-switch-on' : ''}`, disabled,
+        onClick: () => onChange(!checked),
+      }, h('span', { className: 'pai-switch-knob' }));
+    }
+
+    function SettingsPanel({ data, loading, busy, error, onToggle, onDownload, onRefresh }) {
+      if (loading && !data) {
+        return h('div', { className: 'pai-pane' },
+          h('section', { className: 'pai-panel' }, h('div', { className: 'pai-panel-desc' }, '正在读取开关状态…')));
+      }
+      if (!data) {
+        return h('div', { className: 'pai-pane' },
+          h('section', { className: 'pai-panel' },
+            h('div', { className: 'pai-panel-desc pai-setting-error' }, error || '开关状态暂时读不到。'),
+            h('div', { className: 'pai-setting-actions' },
+              h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', onClick: onRefresh }, '再读一次'))));
+      }
+      const s = data.settings || {};
+      const c = data.capabilities || {};
+      const m = data.model || {};
+      const installed = c.semanticInstalled === true;
+      const downloading = m.active === true;
+      const pct = m.total_bytes > 0 ? Math.min(100, Math.max(0, Math.round((m.received_bytes || 0) * 100 / m.total_bytes))) : 0;
+      const semanticDisabled = busy || downloading || (!installed && !s.semanticEnabled);
+      const extractDisabled = busy || (!c.llmAvailable && !s.autoExtract);
+      const chatDisabled = busy || !s.autoExtract || !c.llmAvailable;
+      return h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '设置与开关' },
+        h('section', { className: 'pai-panel', 'aria-label': '可选能力开关' },
+          h('div', { className: 'pai-panel-head' },
+            h('div', { className: 'pai-panel-icon pai-bg-violet' }, h(Icon, { name: 'sparkles', size: 18 })),
+            h('div', null,
+              h('h2', { className: 'pai-panel-title' }, '设置与开关'),
+              h('p', { className: 'pai-panel-desc' }, '这两项都默认关着，由你决定要不要用。改动立刻生效，只保存在本机。'))),
+          error ? h('div', { className: 'pai-notice pai-notice-error', role: 'alert', style: { marginBottom: 10 } },
+            h(Icon, { name: 'alert', size: 14 }), h('span', null, error)) : null,
+          h('div', null,
+            h('div', { className: 'pai-setting-row' },
+              h('div', { className: 'pai-setting-copy' },
+                h('div', { className: 'pai-setting-title' }, '离线语义召回'),
+                h('div', { className: 'pai-setting-desc' }, '开启后，搜索能认出近义说法和换了句子的问法。模型默认不下载，也不随插件包附带；需要时点这里下载，装在本机后可随时关掉。'),
+                h('div', { className: 'pai-model-box' },
+                  h('div', null, downloading
+                    ? `正在下载离线模型… ${pct}% · ${fmtBytes(m.received_bytes || 0)} / ${fmtBytes(m.total_bytes || 0)}`
+                    : m.error
+                      ? `没下成：${m.error}`
+                      : installed
+                        ? `模型已在本机（${fmtBytes(m.installed_bytes || m.total_bytes || 0)}）。关掉后只走关键词匹配。`
+                        : `还没下载（约 ${fmtBytes(m.total_bytes || 0)}）。现在搜索只走关键词和字段匹配。`),
+                  downloading ? h('div', { className: 'pai-model-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('span', { style: { width: `${pct}%` } })) : null),
+                h('div', { className: 'pai-setting-actions' },
+                  h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: busy || downloading, onClick: onRefresh }, h(Icon, { name: 'refresh', size: 13 }), '刷新状态'),
+                  !installed && !downloading
+                    ? h('button', { type: 'button', className: 'pai-btn pai-btn-primary pai-btn-small', disabled: busy, onClick: onDownload }, h(Icon, { name: 'download', size: 13 }), m.error ? '重新下载离线模型' : '下载离线模型')
+                    : null)),
+              h('div', { className: 'pai-setting-side' },
+                h('span', { className: 'pai-setting-state' }, downloading ? '下载中' : installed ? (s.semanticEnabled ? '已开启' : '已下载 · 关') : '未下载'),
+                h(ToggleSwitch, { checked: s.semanticEnabled === true && installed, disabled: semanticDisabled, label: '离线语义召回开关', onChange: (value) => onToggle('semanticEnabled', value) }))),
+            h('div', { className: 'pai-setting-row' },
+              h('div', { className: 'pai-setting-copy' },
+                h('div', { className: 'pai-setting-title' }, '自动提炼候选记忆'),
+                h('div', { className: 'pai-setting-desc' }, '默认关。打开后，你这边每轮回复结束，会借用 DSH 当前模型在后台读一遍这轮对话，挑最多 2 条可复用的工作线索。每轮多一次后台模型请求，会消耗模型额度；提炼结果只进「待你确认」，不会自动写入。')),
+              h('div', { className: 'pai-setting-side' },
+                h('span', { className: 'pai-setting-state' }, s.autoExtract ? (c.autoExtractReady ? '已开启' : '通道不可用') : '默认关'),
+                h(ToggleSwitch, { checked: s.autoExtract === true, disabled: extractDisabled, label: '自动提炼候选记忆开关', onChange: (value) => onToggle('autoExtract', value) }))),
+            h('div', { className: 'pai-setting-row pai-setting-nested' },
+              h('div', { className: 'pai-setting-copy' },
+                h('div', { className: 'pai-setting-title' }, '把提炼结果放到对话里提醒'),
+                h('div', { className: 'pai-setting-desc' }, '默认关：提炼完只出现在这个设置页的「待你确认」列表。打开后：只在你最新一条回复的下方挂一张待确认卡片，不会另发一条 AI 消息，也不会弹出假对话。')),
+              h('div', { className: 'pai-setting-side' },
+                h('span', { className: 'pai-setting-state' }, !s.autoExtract ? '先开上一项' : s.autoExtractInChat ? '对话里提醒' : '只在设置里'),
+                h(ToggleSwitch, { checked: s.autoExtractInChat === true, disabled: chatDisabled, label: '自动提炼结果在对话里提醒的开关', onChange: (value) => onToggle('autoExtractInChat', value) }))))));
+    }
+
     function App() {
       const [data, setData] = useState(null);
       const [loading, setLoading] = useState(true);
@@ -1344,6 +1461,10 @@ window.__ModuleLoader__.load({
       const [confirmExport, setConfirmExport] = useState(false);
       const [exportBusy, setExportBusy] = useState(false);
       const [exportResult, setExportResult] = useState(null);
+      const [settingsData, setSettingsData] = useState(null);
+      const [settingsLoading, setSettingsLoading] = useState(false);
+      const [settingsBusy, setSettingsBusy] = useState(false);
+      const [settingsError, setSettingsError] = useState('');
       const busyRef = useRef(false);
       const aliveRef = useRef(true);
       const quietTickRef = useRef(false);
@@ -1380,6 +1501,16 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => setNotice(null), 6500);
         return () => clearTimeout(timer);
       }, [notice]);
+
+      useEffect(() => {
+        if (tab === 'settings') loadSettings(false);
+      }, [tab]);
+
+      useEffect(() => {
+        if (tab !== 'settings' || !settingsData || !settingsData.model || !settingsData.model.active) return undefined;
+        const timer = setInterval(() => loadSettings(true), 650);
+        return () => clearInterval(timer);
+      }, [tab, settingsData && settingsData.model ? settingsData.model.active : false]);
 
       async function onDecide(item, decision) {
         if (busyRef.current) return;
@@ -1509,6 +1640,61 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function loadSettings(silent = false) {
+        const wasDownloading = !!(settingsData && settingsData.model && settingsData.model.active);
+        if (!silent) setSettingsLoading(true);
+        try {
+          const next = await api('/settings');
+          setSettingsData(next);
+          setSettingsError('');
+          if (wasDownloading && !(next.model && next.model.active) && next.capabilities && next.capabilities.semanticInstalled) {
+            setNotice({ kind: 'success', text: '离线模型下好了，语义召回已经打开。想关随时回「设置与开关」。' });
+          }
+        } catch (e) {
+          if (!silent) setSettingsError(e.message || String(e));
+        } finally {
+          if (!silent) setSettingsLoading(false);
+        }
+      }
+
+      async function onToggleSetting(key, value) {
+        if (settingsBusy) return;
+        setSettingsBusy(true);
+        setSettingsError('');
+        try {
+          const next = await api('/settings', { method: 'POST', body: { [key]: value } });
+          setSettingsData(next);
+          if (key === 'semanticEnabled') {
+            setNotice({ kind: 'success', text: value ? '语义召回开了，之后的搜索会带上近义匹配。' : '语义召回关了，搜索照旧，只走关键词匹配。' });
+          } else if (key === 'autoExtract') {
+            setNotice({ kind: 'success', text: value ? '自动提炼开了。结果只会先放进「待你确认」，不会自己写进记忆。' : '自动提炼关掉了，之后回复结束不会再多跑一次后台请求。' });
+          } else if (key === 'autoExtractInChat') {
+            setNotice({ kind: 'success', text: value ? '开了。提炼出的候选会挂在最新回复下方，等你看。' : '关了，提炼结果只在插件的「待你确认」里看。' });
+          }
+        } catch (e) {
+          setSettingsError(e.message || String(e));
+        } finally {
+          setSettingsBusy(false);
+        }
+      }
+
+      async function onDownloadModel() {
+        if (settingsBusy) return;
+        setSettingsBusy(true);
+        setSettingsError('');
+        try {
+          const next = await api('/settings/model/download', { method: 'POST', body: {} });
+          setSettingsData(next);
+          if (next.model && !next.model.active && next.capabilities && next.capabilities.semanticInstalled) {
+            setNotice({ kind: 'success', text: '离线模型已经在本机了，语义召回已打开。' });
+          }
+        } catch (e) {
+          setSettingsError(e.message || String(e));
+        } finally {
+          setSettingsBusy(false);
+        }
+      }
+
       const records = useMemo(() => (data && Array.isArray(data.records) ? data.records : []), [data]);
       const unverifiedCount = useMemo(() => records.filter((r) => r.trust !== 'user_confirmed').length, [records]);
       const confirmedCount = records.length - unverifiedCount;
@@ -1552,6 +1738,7 @@ window.__ModuleLoader__.load({
         { id: 'pending', label: '待你确认', count: counts.pending, icon: 'inbox' },
         { id: 'records', label: '已记住', count: counts.records, icon: 'book' },
         { id: 'data', label: '数据与导出', count: null, icon: 'shield' },
+        { id: 'settings', label: '设置与开关', count: null, icon: 'sparkles' },
       ];
       const filterKeys = ['all', ...CAT_KEYS];
       if (categoryCounts.uncategorized > 0) filterKeys.push('uncategorized');
@@ -1592,7 +1779,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'pai-empty' },
               h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'inbox', size: 24 })),
               h('h3', { className: 'pai-empty-title' }, '现在没有等你拍板的提议'),
-              h('p', { className: 'pai-empty-desc' }, 'AI 想改动、移除，或记关于你的事情时，会先放到这里；你同意之前，它不算已确认记忆。普通工作记忆它可以自记，会出现在「已记住」里并标成未核验。想自己写一条，也可以点右上角「记一条」。'))
+              h('p', { className: 'pai-empty-desc' }, 'AI 想记一条新东西，或想改动、移除时，都会先放到这里；你同意之前，它不算已确认记忆。想自己写一条，也可以点右上角「记一条」。'))
             : h(React.Fragment, null,
                 h('div', { className: 'pai-pane-intro' },
                   h('div', { className: 'pai-pane-intro-mark' }, h(Icon, { name: 'inbox', size: 18 })),
@@ -1634,6 +1821,8 @@ window.__ModuleLoader__.load({
         tab === 'data' ? h(DataTab, { data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult,
           onRestore: (r) => recordAction('restore', r, `「${r.title}」已经恢复到已记住里了。`),
           onPurgeRequest: (r) => setPurgeTarget(r), busyRecord }) : null,
+        tab === 'settings' ? h(SettingsPanel, { data: settingsData, loading: settingsLoading, busy: settingsBusy, error: settingsError,
+          onToggle: onToggleSetting, onDownload: onDownloadModel, onRefresh: () => loadSettings(false) }) : null,
         editor ? h(EditorModal, {
           key: editor.mode === 'edit' ? `edit-${editor.record.id}-${editor.record.version}` : 'add',
           mode: editor.mode, initial: editor.mode === 'edit' ? editor.record : null,
@@ -1653,7 +1842,7 @@ window.__ModuleLoader__.load({
                 h(Icon, { name: 'trash', size: 14 }), '彻底删除')))) : null,
         h('footer', { className: 'pai-footer' },
           h(Icon, { name: 'sparkles', size: 12, strokeWidth: 1.7 }),
-          h('span', null, 'Personal AI Memory · 多维记忆'), h('span', { className: 'pai-dot' }), h('span', null, '记忆由你掌握，AI 只在授权范围内使用')));
+          h('span', null, 'Personal AI 小本本'), h('span', { className: 'pai-dot' }), h('span', null, 'AI 记得住，你管得住')));
     }
 
     function NotebookNavIcon({ size = 18, active = false } = {}) {
@@ -1685,7 +1874,7 @@ window.__ModuleLoader__.load({
           name: 'settings.section',
           id: 'personalai-notebook',
           order: 60,
-          label: 'Personal AI Memory',
+          label: 'Personal AI 小本本',
         }, App));
         // DSH 0.2.2+ provides the native keyed settings icon slot.
         // Match the id of the settings.section contribution above.

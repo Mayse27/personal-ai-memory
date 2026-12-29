@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Personal AI Memory",
-    "description": "Review AI-proposed memories, edit confirmed ones, and inject relevant recall into DSH chats from a local encrypted vault.",
+    "title": "Personal AI Notebook",
+    "description": "Your AI remembers. You stay in control. Local encrypted memory for DSH with automatic recall. Optional on-device semantic search is downloaded only when you switch it on; background notes are off by default and wait in Pending for your approval.",
     "detail": "docs/DETAIL.md"
   }
 }
