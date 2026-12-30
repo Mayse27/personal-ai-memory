@@ -66,7 +66,7 @@ AI 客户端（DSH / Codex / Claude Code / Antigravity）
 personalai-core.exe  ──Rust 核心──  加密 SQLite 提交库
         ▲                               + 进程内存里的 FTS5 中文索引 / 本地语义向量
         │  本地设置页 / 审阅界面 / 自动召回
-DSH 插件（packages/dsh-plugin）      或按需唤出的 Windows 原生小本本窗口
+DSH 插件（packages/personalai-dsh）      或按需唤出的 Windows 原生小本本窗口
 ```
 
 - **一个库，一个事务边界。** 记录、版本、提议、审计元数据与设置都放在同一个加密 SQLite 数据库里。一次修改在一个事务里提交；没有散落的 Markdown 真相文件，也没有跨文件重命名接力。崩溃恢复交给 SQLite WAL。
@@ -86,7 +86,7 @@ DPAPI 能保护静态库文件，抵御其他操作系统账户和离线磁盘�
 ```text
 src/                 Rust 核心、加密、stdio MCP 服务、主人 CLI、DPAPI 封装、按需唤出的原生小本本窗口
 examples/bench.rs    小型的内存 FTS 基准示例
-packages/dsh-plugin/ DSH bundle：设置页界面、召回注入、宿主适配层
+packages/personalai-dsh/ DSH bundle：设置页界面、召回注入、宿主适配层
 docs/clients/        各客户端连接模板
 docs/marketplace/    插件市场收录条目
 docs/screenshots/    真实浏览器渲染的界面截图（合成演示数据）
@@ -125,7 +125,7 @@ $Vault = Join-Path $App 'vault'
 & (Join-Path $App 'personalai-core.exe') add-agent $Vault dsh work,personal
 ```
 
-然后把客户端指到 Core。完整模板：[DSH 插件](packages/dsh-plugin/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md)。三个非 DSH 模板都使用标准的 stdio MCP 启动命令，已经用各自独立 token 验证连上同一正式库并读到共享记忆；各客户端界面内的逐项点选仍待人工体验。MCP 子命令是 `serve <vault>`；认证 token 从子进程环境变量 `PAI_AGENT_TOKEN` 读取，不从命令行参数传。
+然后把客户端指到 Core。完整模板：[DSH 插件](packages/personalai-dsh/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md)。三个非 DSH 模板都使用标准的 stdio MCP 启动命令，已经用各自独立 token 验证连上同一正式库并读到共享记忆；各客户端界面内的逐项点选仍待人工体验。MCP 子命令是 `serve <vault>`；认证 token 从子进程环境变量 `PAI_AGENT_TOKEN` 读取，不从命令行参数传。
 
 ### 主人 CLI 速查
 
@@ -188,7 +188,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 
 ## DSH 插件
 
-`packages/dsh-plugin` 让记忆库在 DSH 里有一个可操作的本地界面：
+`packages/personalai-dsh` 让记忆库在 DSH 里有一个可操作的本地界面：
 
 - 一个 **Personal AI 小本本** 设置页，包含 **待你确认 / 已记住 / 数据与导出**。
 - 人能看懂的审阅卡片：展示提议内容、理由、敏感级别和发起代理；另外支持已确认记忆的添加/编辑、回收站、恢复、彻底清除和版本历史。
@@ -196,7 +196,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 - 通过 DSH 的 `system-prompt/assemble` 钩子自动召回：宿主在每次组装提示词时向已配置好的 Core 要一份新鲜的召回包，使用最新一条真实的用户消息（很短的指代追问如「那它呢」会连同上一段真实讨论的主题一起检索，纯确认语不扩写），并且只在召回包非空时注入。召回片段围绕命中处截取，不再只展示正文开头。召回包使用已授权的代理 token，不会在批准/拒绝后残留旧缓存。诊断信息只暴露调用元数据，不含记忆正文、token 或密钥。
 - `private` / `restricted` 记忆会从面向代理的读取与召回中排除；`work` / `personal` 需要给每个代理显式授权。插件通过本机 `personalai-core.exe` 直接读取库；不监听 TCP 端口。
 
-配置项和本地安装说明见 [插件 README](packages/dsh-plugin/README.md)。`Mayse27/personal-ai-memory#dsh-plugin` 已收录进 DSH 插件市场（收录 PR：[awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)），市场页面见 [awesome-dsh-plugin.com](https://awesome-dsh-plugin.com/p/Mayse27/personal-ai-memory--packages-dsh-plugin/)。
+配置项和本地安装说明见 [插件 README](packages/personalai-dsh/README.md)。`Mayse27/personal-ai-memory#personalai-dsh` 已收录进 DSH 插件市场（收录 PR：[awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)），市场页面见 [awesome-dsh-plugin.com](https://awesome-dsh-plugin.com/p/Mayse27/personal-ai-memory--packages-personalai-dsh/)。
 
 ## 当前状态与路线图
 

@@ -2,7 +2,7 @@
 
 **AI 记得住，你管得住。** 给 DSH 用的本地加密长期记忆：自动把相关经验带回对话，后台提炼的新线索先等你点头。设置里可审阅、维护和核验；AI 主动用 `remember_memory` 记的普通工作线索会明确标成未核验。
 
-> **DSH 专用版（v1.0.0，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。离线语义模型默认不下载、不启用；需要换种说法也能找到时，到设置里下载并打开。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。DSH 插件市场收录已提交 [PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅。
+> **DSH 专用版（v1.0.0，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。离线语义模型默认不下载、不启用；需要换种说法也能找到时，到设置里下载并打开。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。已收录进 DSH 插件市场（收录 PR：[PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)）。
 
 ## 它做什么
 
@@ -26,7 +26,7 @@
 
 ## 本地预览安装
 
-仓库里的 `packages/dsh-plugin` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。在你的 DSH 本地 bundle／插件安装入口选择这个目录，重载后打开设置里的 **Personal AI Memory** 即可。想直接让 AI 帮你一路装完，见[安装指南](../../docs/安装指南.md)。
+仓库里的 `packages/personalai-dsh` 就是可加载的 DSH bundle 目录，`package.json` 的 `dsh.bundle.patch` 指向同目录的 `cordis.patch.yml`。在你的 DSH 本地 bundle／插件安装入口选择这个目录，重载后打开设置里的 **Personal AI Memory** 即可。想直接让 AI 帮你一路装完，见[安装指南](../../docs/安装指南.md)。
 
 普通用户不需要改配置。`cordis.patch.yml` 的 `agentToken` 留空就是为了自动建库和注册代理；只有想接一台已有库、或已有专用 token 时，才在**本机配置**里填 `agentToken`。不要把真实 token、vault、导出文件或 `cordis.patch.local.yml` 提交进仓库。设置页和下载模型会改 `%LOCALAPPDATA%\PersonalAI\dsh-plugin-settings.json`；已经保存过的界面开关优先于 `cordis.patch.yml` 的初始值。`autoRecall: false` 时界面仍可用，只是不自动召回。
 
@@ -59,7 +59,7 @@ DSH 的自动召回由插件宿主侧调用 Core 的 `recall` 完成，调用时
 ## 当前限制
 
 - 明文 Markdown 支持导出和增量回填，但回填不是整库回滚（原编号、版本历史、时间与未核验标记不还原，回收站不恢复）；还没有加密备份/恢复按钮。
-- 已提交 DSH 插件市场收录 [PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅；本目录的 `locale/*.json` 已按市场元数据格式写好名称、简介和详情页引用。
+- 已收录进 DSH 插件市场（[PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)）；本目录的 `locale/*.json` 已按市场元数据格式写好名称、简介和详情页引用。
 - 不是经审计的安全产品：DPAPI 只做当前 Windows 用户下的静态保护，不隔离同一账户里的恶意程序或有 shell 的 AI 代理。
 - 在本仓库里只有 Rust Core 与 DSH 插件路径经过开发环境验证；其他客户端的模板是起点，不是已验证承诺。
 

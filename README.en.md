@@ -62,7 +62,7 @@ AI client (DSH / Codex / Claude Code / Antigravity)
 personalai-core.exe  ──Rust core──  encrypted SQLite commit store
         ▲                               + in-memory FTS5 CJK index / local semantic vectors
         │  local settings / review UI / auto recall
-DSH plugin (packages/dsh-plugin)      or the on-demand native Windows notebook window
+DSH plugin (packages/personalai-dsh)      or the on-demand native Windows notebook window
 ```
 
 - **One store, one transaction boundary.** Records, versions, proposals, audit metadata, and settings live in the same encrypted SQLite database. A change commits in a single transaction; there are no scattered Markdown truth files or cross-file rename dances. SQLite WAL handles crash recovery.
@@ -82,7 +82,7 @@ DPAPI protects vault files at rest against other OS accounts and offline disk ac
 ```text
 src/                 Rust core, crypto, stdio MCP server, owner CLI, DPAPI wrapper, on-demand native notebook window
 examples/bench.rs    small in-memory FTS benchmark example
-packages/dsh-plugin/ DSH bundle: settings notebook UI, recall injection, host adapter
+packages/personalai-dsh/ DSH bundle: settings notebook UI, recall injection, host adapter
 docs/clients/        connection templates
 docs/marketplace/    marketplace submission metadata
 docs/screenshots/    real browser-rendered UI screenshots (synthetic demo data)
@@ -121,7 +121,7 @@ $Vault = Join-Path $App 'vault'
 & (Join-Path $App 'personalai-core.exe') add-agent $Vault dsh work,personal
 ```
 
-Then point your client at the core. Full templates: [DSH plugin](packages/dsh-plugin/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md). All three non-DSH templates use a standard stdio MCP command and were verified with their own tokens against the same vault, reading shared memories without the DSH-only persona; per-client UI clicking is still pending manual review. The MCP subcommand is `serve <vault>`; authentication comes from `PAI_AGENT_TOKEN` in the child environment, never from a token passed as an argument.
+Then point your client at the core. Full templates: [DSH plugin](packages/personalai-dsh/README.md) · [Codex](docs/clients/codex.md) · [Claude Code](docs/clients/claude-code.md) · [Antigravity](docs/clients/antigravity.md). All three non-DSH templates use a standard stdio MCP command and were verified with their own tokens against the same vault, reading shared memories without the DSH-only persona; per-client UI clicking is still pending manual review. The MCP subcommand is `serve <vault>`; authentication comes from `PAI_AGENT_TOKEN` in the child environment, never from a token passed as an argument.
 
 ### Owner CLI cheat sheet
 
@@ -184,7 +184,7 @@ Agent-facing tools never include approve, reject, edit, export, delete, or purge
 
 ## DSH plugin
 
-`packages/dsh-plugin` turns the vault into a DSH notebook experience:
+`packages/personalai-dsh` turns the vault into a DSH notebook experience:
 
 - A **Personal AI Notebook** settings page with **待你确认 / 已记住 / 数据与导出**.
 - Human-readable review cards showing proposed content, reasoning, sensitivity, and the owning agent; plus confirmed-memory add/edit, trash, restore, permanent purge, and version history.
@@ -192,7 +192,7 @@ Agent-facing tools never include approve, reject, edit, export, delete, or purge
 - Automatic recall through DSH's `system-prompt/assemble` hook: the host asks the owner-configured Core for a fresh recall pack on each assembly, using the latest genuine owner message (a very short follow-up such as "what about that one?" also carries the topic of the previous genuine exchange; bare acknowledgements do not expand), and injects it only when non-empty. Recall snippets center on the matching passage rather than always showing the start of the body. Packs use the authorized agent token and are never cached across approval/rejection. Diagnostics expose call metadata only, never memory bodies, tokens, or keys.
 - `private` / `restricted` memories are excluded from agent-facing reads and recall; `work` / `personal` require explicit per-agent grants. The plugin reads the vault directly through the local `personalai-core.exe`; there is no listening TCP port.
 
-See the [plugin README](packages/dsh-plugin/README.md) for configuration and local-install notes. The DSH marketplace submission for `Mayse27/personal-ai-memory#dsh-plugin` is open as [awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963) and is awaiting maintainer review.
+See the [plugin README](packages/personalai-dsh/README.md) for configuration and local-install notes. `Mayse27/personal-ai-memory#personalai-dsh` is listed in the DSH plugin marketplace (submission PR: [awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)), listing page at [awesome-dsh-plugin.com](https://awesome-dsh-plugin.com/p/Mayse27/personal-ai-memory--packages-personalai-dsh/).
 
 ## Current status and roadmap
 
@@ -209,7 +209,7 @@ See the [plugin README](packages/dsh-plugin/README.md) for configuration and loc
 
 **Useful next steps**
 
-- Follow review feedback on DSH marketplace submission [#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963).
+- Update the DSH plugin marketplace entry to v1.0.0 (tarball and description sync).
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and whole-vault rollback; incremental plaintext Markdown import is supported.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.

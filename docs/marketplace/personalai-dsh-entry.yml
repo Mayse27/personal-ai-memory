@@ -1,6 +1,6 @@
-name: "Mayse27/personal-ai-memory#dsh-plugin"
+name: "Mayse27/personal-ai-memory#personalai-dsh"
 category: memory
-url: "https://github.com/Mayse27/personal-ai-memory/tree/main/packages/dsh-plugin"
+url: "https://github.com/Mayse27/personal-ai-memory/tree/main/packages/personalai-dsh"
 icon: "https://raw.githubusercontent.com/Mayse27/personal-ai-memory/main/assets/icon-180.png"
 tarball: "https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.0/personalai-dsh.tgz"
 description:
