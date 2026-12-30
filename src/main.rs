@@ -154,7 +154,9 @@ fn main() {
         "ui-overview" => (|| {
             let dir = args.get(1).ok_or("usage: personalai ui-overview <dir>")?;
             let mut v = open(dir)?;
-            println!("{}", serde_json::to_string(&v.ui_overview()?).map_err(|x| x.to_string())?);
+            let quick = args.iter().skip(2).any(|a| a == "--quick");
+            let overview = if quick { v.ui_overview_quick()? } else { v.ui_overview()? };
+            println!("{}", serde_json::to_string(&overview).map_err(|x| x.to_string())?);
             Ok(())
         })(),
         "ui-decide" => (|| {

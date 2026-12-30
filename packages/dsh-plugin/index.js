@@ -18,6 +18,11 @@ export const inject = ['webServer', 'llm'];
 
 const ROUTE = '/personalai-dsh';
 const MAX_BODY = 512 * 1024;
+// Markdown import accepts a batch of exported files in one local request.
+// Its JSON envelope is larger than ordinary settings/mutation requests.
+const IMPORT_MAX_REQUEST_BYTES = 40 * 1024 * 1024; // 10M CJK chars are ~30 MB as UTF-8 JSON
+const IMPORT_MAX_FILES = 200;
+const IMPORT_MAX_TEXT_CHARS = 10_000_000;
 const MAX_OUTPUT = 8 * 1024 * 1024;
 const MODEL_RELEASE_URL = 'https://github.com/Mayse27/personal-ai-memory/releases/download/v0.6.0';
 const SEMANTIC_MODEL_NAME = 'blink-multilingual-64M-int8';
@@ -112,6 +117,74 @@ export function latestGenuineUserQuery(events) {
     return stripRecallEnvelopes(textFromMessage(message));
   }
   return '';
+}
+
+function genuineUserTexts(events) {
+  if (!Array.isArray(events)) return [];
+  const texts = [];
+  for (const event of events) {
+    if (!event || event.type !== 'user/message') continue;
+    const message = event.data;
+    if (!message || message.source?.kind !== 'user') continue;
+    texts.push(stripRecallEnvelopes(textFromMessage(message)).trim());
+  }
+  return texts;
+}
+
+function trailingTopicContext(previous) {
+  let source = String(previous ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
+  source = source.replace(/[多谢啦呀啊吧哦哈~～\s。！!，,；;：:]+$/gu, '');
+  const clauses = source.split(/[。！？!?；;\n]+/u).map((part) => part.trim()).filter(Boolean);
+  let clause = clauses.length ? clauses[clauses.length - 1] : source;
+  const stripped = clause.replace(/^(?:嗯+|好的?|行|可以|那个|那么|那|就是|然后|另外|还有)[，,、\s]*/u, '').trim();
+  if (stripped) clause = stripped;
+  return Array.from(clause).slice(-48).join('');
+}
+
+/**
+ * Recall query for the latest genuine owner turn. A short anaphoric follow-up
+ * (for example “那它呢” or “换成 MD 呢”) is paired with the tail topic of the
+ * preceding genuine owner message so it can still retrieve the subject being
+ * discussed. Empty/image-only turns never borrow an older turn's query.
+ */
+export function buildRecallQuery(events) {
+  const messages = genuineUserTexts(events);
+  if (!messages.length) return { query: '', original: '', expanded: false };
+  const original = messages[messages.length - 1];
+  if (!original) return { query: '', original: '', expanded: false };
+  const plain = compactIntentText(original);
+  const ackOnly = /^(?:好的?|好吧|行吧?|可以|嗯+|哦+|知道了|明白|收到|做吧|开始吧|继续吧?|来吧|没问题|谢谢|多谢)$/u.test(plain);
+  const followStart = /^(?:那|这|它|它们|他|她|这个|那个|这些|那些|此|其|上面|前面|刚才|刚刚|还有|另外|然后|所以|但是|可是|不过|还是|也|又|再|换成|改用|改成)/u.test(plain);
+  const questionStart = /^(?:为什么|为何|为啥|怎么|怎样|如何|什么|啥|哪个?|哪里|哪些|谁)/u.test(plain);
+  const questionTail = /(?:呢|吗|嘛)$/u.test(plain) && plain.length <= 10;
+  const looksShortFollowUp = !ackOnly && plain.length > 0 && plain.length <= 24
+    && (followStart || questionStart || questionTail);
+  if (!looksShortFollowUp) return { query: original, original, expanded: false };
+  // Walk past acknowledgements and chained short follow-ups ("那另一个呢")
+  // until the last turn that actually names a subject.
+  let previous = '';
+  for (let i = messages.length - 2; i >= 0; i -= 1) {
+    const text = messages[i];
+    const priorPlain = compactIntentText(text);
+    if (!priorPlain) continue;
+    const priorAck = /^(?:好的?|好吧|行吧?|可以|嗯+|哦+|知道了|明白|收到|做吧|开始吧|继续吧?|来吧|没问题|谢谢|多谢)$/u.test(priorPlain);
+    const priorFollow = priorPlain.length <= 24 && (
+      /^(?:那|这|它|它们|他|她|这个|那个|这些|那些|此|其|上面|前面|刚才|刚刚|还有|另外|然后|所以|但是|可是|不过|还是|也|又|再|换成|改用|改成)/u.test(priorPlain)
+      || /^(?:为什么|为何|为啥|怎么|怎样|如何|什么|啥|哪个?|哪里|哪些|谁)/u.test(priorPlain)
+      || (/(?:呢|吗|嘛)$/u.test(priorPlain) && priorPlain.length <= 10));
+    if (priorAck || priorFollow) continue;
+    previous = text;
+    break;
+  }
+  const context = previous ? trailingTopicContext(previous) : '';
+  if (!context || plain.includes(compactIntentText(context))) {
+    return { query: original, original, expanded: false };
+  }
+  return { query: `${original} ${context}`, original, expanded: true };
+}
+
+function compactIntentText(value) {
+  return String(value ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
 function normalizedSpace(value) {
@@ -220,17 +293,50 @@ export function normalizedTitleForCompare(value) {
   return normalizedSpace(value).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
+function lexicalTerms(value) {
+  const text = normalizedSpace(value).toLowerCase();
+  const terms = new Set();
+  for (const word of text.match(/[a-z0-9][a-z0-9_.-]*/g) || []) {
+    if (word.length >= 2) terms.add(word);
+  }
+  for (const block of text.match(/\p{Script=Han}+/gu) || []) {
+    const chars = Array.from(block);
+    for (let i = 0; i + 1 < chars.length; i += 1) terms.add(chars[i] + chars[i + 1]);
+  }
+  return terms;
+}
+
 export function isLikelyDuplicateMemory(candidate, hits) {
   if (!Array.isArray(hits)) return false;
   const wanted = normalizedTitleForCompare(candidate?.title);
   if (!wanted) return false;
+  const candidateTerms = lexicalTerms(`${candidate?.title ?? ''} ${candidate?.body ?? ''}`);
   return hits.some((hit) => {
     const existing = normalizedTitleForCompare(hit?.title);
     if (!existing) return false;
     if (existing === wanted) return true;
     const shorter = Math.min(existing.length, wanted.length);
     const longer = Math.max(existing.length, wanted.length);
-    return shorter >= 6 && shorter / longer >= 0.72 && (existing.includes(wanted) || wanted.includes(existing));
+    if (shorter >= 6 && shorter / longer >= 0.72 && (existing.includes(wanted) || wanted.includes(existing))) return true;
+    const existingText = `${hit?.title ?? ''} ${hit?.body ?? hit?.snippet ?? ''}`;
+    const existingTerms = lexicalTerms(existingText);
+    let shared = 0;
+    for (const term of candidateTerms) if (existingTerms.has(term)) shared += 1;
+    const semanticScore = Number(hit?.semantic_score);
+    if (Number.isFinite(semanticScore)) {
+      // Calibrated on the bundled model: paraphrased duplicates of the same
+      // fact score roughly 0.61–0.81, while unrelated notes stay around 0.2–0.33.
+      if (semanticScore >= 0.68) return true;
+      if (semanticScore >= 0.58 && shared >= 2) return true;
+      if (semanticScore >= 0.52 && shared >= 5) return true;
+      return false;
+    }
+    // Pending proposals have no semantic_score or index entry. Still catch a
+    // reworded duplicate when both title/body share substantial wording.
+    const containment = Math.min(candidateTerms.size, existingTerms.size) > 0
+      ? shared / Math.min(candidateTerms.size, existingTerms.size)
+      : 0;
+    return shared >= 6 && containment >= 0.55;
   });
 }
 
@@ -251,12 +357,12 @@ function sendJson(res, status, value) {
   res.end(body);
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = MAX_BODY) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw httpError(413, '请求体过大');
+    if (size > maxBytes) throw httpError(413, '请求体过大');
     chunks.push(chunk);
   }
   if (!size) return {};
@@ -610,7 +716,8 @@ export function apply(ctx, config = {}) {
         try {
           events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : (Array.isArray(session?.events) ? session.events : []);
         } catch { events = []; }
-        const query = latestGenuineUserQuery(events);
+        const recallQuery = buildRecallQuery(events);
+        const query = recallQuery.query;
         const pack = await recallFromCore(query);
         recallDiagnostics.calls += 1;
         recallDiagnostics.last = {
@@ -618,6 +725,8 @@ export function apply(ctx, config = {}) {
           ok: true,
           session_id: session?.id ?? null,
           query_chars: query.length,
+          query_original_chars: recallQuery.original.length,
+          query_expanded: recallQuery.expanded,
           epoch: pack.epoch,
           used_chars: pack.used_chars,
           core_items: pack.core_items,
@@ -725,7 +834,8 @@ export function apply(ctx, config = {}) {
       for (const candidate of candidates) {
         let hits = [];
         try {
-          const searched = await runCore(corePath, ['search', vaultDir, candidate.title], 12000, null, semanticEnv(true));
+          const duplicateQuery = `${candidate.title}。${candidate.body}`.slice(0, 1200);
+          const searched = await runCore(corePath, ['search', vaultDir, duplicateQuery], 12000, null, semanticEnv(true));
           const parsed = JSON.parse(searched);
           hits = Array.isArray(parsed?.hits) ? parsed.hits : [];
         } catch (error) {
@@ -792,8 +902,9 @@ export function apply(ctx, config = {}) {
     return run;
   }
 
-  async function overview() {
-    const text = await runCore(corePath, ['ui-overview', vaultDir]);
+  async function overview(quick = false) {
+    const args = quick ? ['ui-overview', vaultDir, '--quick'] : ['ui-overview', vaultDir];
+    const text = await runCore(corePath, args);
     let data;
     try { data = JSON.parse(text); } catch { throw httpError(502, '记忆库核心返回了无法解析的数据'); }
     return { ...data, ok: true, demo };
@@ -853,6 +964,152 @@ export function apply(ctx, config = {}) {
     return { ok: true, result };
   }
 
+  // Re-import the readable Markdown produced by `export`. This is deliberately
+  // additive: it creates new confirmed records with fresh ids and never
+  // overwrites, edits, or deletes existing memories. The original id, version,
+  // trust and timestamps in the front matter are informational only.
+  function importFileName(value, index) {
+    const leaf = typeof value === 'string' && value ? value.split(/[\\/]/).pop() : '';
+    return (leaf || `未命名文件 ${index + 1}`).slice(0, 120);
+  }
+
+  function parseExportedMarkdown(file, index) {
+    const name = importFileName(file && file.name, index);
+    const entry = {
+      index, name, title: '', category: '', sensitivity: 'personal', project: '', tags: [], chars: 0,
+      status: 'invalid', reason: '',
+    };
+    const invalid = (reason) => ({ ...entry, status: 'invalid', reason });
+    if (!file || typeof file !== 'object' || typeof file.text !== 'string') return { entry: invalid('文件内容不是文本') };
+    if (!file.text.trim()) return { entry: invalid('文件是空的') };
+    let text = file.text;
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    text = text.replace(/\r\n?/g, '\n');
+    if (!text.startsWith('---\n')) return { entry: invalid('不是小本本导出的 Markdown：缺少开头的 --- 元数据') };
+    const end = text.indexOf('\n---\n', 4);
+    if (end < 0) return { entry: invalid('不是小本本导出的 Markdown：元数据没有结束标记') };
+    const meta = {};
+    for (const line of text.slice(4, end).split('\n')) {
+      const colon = line.indexOf(':');
+      if (colon <= 0) return { entry: invalid('不是小本本导出的 Markdown：元数据格式不对') };
+      const key = line.slice(0, colon).trim();
+      if (!key || Object.prototype.hasOwnProperty.call(meta, key)) return { entry: invalid('元数据里有重复或空的字段') };
+      meta[key] = line.slice(colon + 1).trim();
+    }
+    let rest = text.slice(end + 5);
+    if (!rest.startsWith('# ')) return { entry: invalid('缺少导出格式中的一级标题（# 标题）') };
+    const titleEnd = rest.indexOf('\n');
+    const title = (titleEnd < 0 ? rest.slice(2) : rest.slice(2, titleEnd)).trim();
+    let body = titleEnd < 0 ? '' : rest.slice(titleEnd + 1);
+    // Export writes exactly one blank line between the title and the body.
+    if (body.startsWith('\n')) body = body.slice(1);
+    body = body.replace(/\n+$/, '');
+    const category = meta.category || '';
+    const sensitivity = meta.sensitivity || 'personal';
+    if (!CATEGORIES.has(category)) return { entry: invalid(`不认识的分区：${category || '空'}`) };
+    if (!SENSITIVITIES.has(sensitivity)) return { entry: invalid(`不认识的敏感级别：${sensitivity || '空'}`) };
+    const project = meta.project || '';
+    const tags = meta.tags ? meta.tags.split(',').map((tag) => tag.trim()).filter(Boolean) : [];
+    const titleLength = Array.from(title).length;
+    const bodyLength = Array.from(body.trim()).length;
+    if (!title) return { entry: invalid('标题是空的') };
+    if (!body.trim()) return { entry: invalid('正文是空的') };
+    if (titleLength > 200) return { entry: invalid('标题超过 200 个字符') };
+    if (bodyLength > 100000) return { entry: invalid('正文超过 100000 个字符') };
+    if (tags.length > 32 || tags.some((tag) => Array.from(tag).length > 40)) return { entry: invalid('标签超过限制（最多 32 个，每个最多 40 个字符）') };
+    return {
+      entry: { ...entry, title, category, sensitivity, project, tags, chars: bodyLength, status: 'ready', reason: '' },
+      input: { category, title, body, project, tags, sensitivity },
+    };
+  }
+
+  function normalizeImportText(value) {
+    return String(value || '').normalize('NFKC').replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function importDuplicateKey(title, body) {
+    return `${normalizeImportText(title)}\u0000${normalizeImportText(body)}`;
+  }
+
+  function importFiles(body) {
+    if (!body || !Array.isArray(body.files)) throw httpError(400, '请选择要导入的 Markdown 文件');
+    if (!body.files.length) throw httpError(400, '请选择要导入的 Markdown 文件');
+    if (body.files.length > IMPORT_MAX_FILES) throw httpError(413, `一次最多选 ${IMPORT_MAX_FILES} 个文件，可以分批导入`);
+    let total = 0;
+    for (const file of body.files) {
+      if (!file || typeof file.text !== 'string') throw httpError(400, '文件内容不是文本');
+      total += file.text.length;
+      if (total > IMPORT_MAX_TEXT_CHARS) throw httpError(413, '这批文件太大了，请分成几批导入');
+    }
+    return body.files;
+  }
+
+  async function planMarkdownImport(files) {
+    const current = await overview(true);
+    const active = Array.isArray(current.records) ? current.records : [];
+    const seen = new Map();
+    for (const record of active) {
+      const key = importDuplicateKey(record.title, record.body);
+      if (!seen.has(key)) seen.set(key, 'active');
+    }
+    const parsed = files.map(parseExportedMarkdown);
+    for (const item of parsed) {
+      if (item.entry.status !== 'ready') continue;
+      const key = importDuplicateKey(item.input.title, item.input.body);
+      if (seen.has(key)) {
+        const where = seen.get(key);
+        item.entry.status = 'duplicate';
+        item.entry.reason = where === 'active'
+          ? '库里已有标题和正文都相同的已记住记忆，已跳过；回收站里的记录不算重复'
+          : where === 'batch' ? '和同一批里前面的文件内容相同，已跳过' : '刚才已经导入过相同内容，已跳过';
+      } else {
+        seen.set(key, 'batch');
+      }
+    }
+    return parsed;
+  }
+
+  async function markdownImportPreview(body) {
+    const parsed = await planMarkdownImport(importFiles(body));
+    const counts = { ready: 0, duplicate: 0, invalid: 0 };
+    for (const item of parsed) counts[item.entry.status] += 1;
+    return {
+      ok: true, total: parsed.length, counts,
+      entries: parsed.map((item) => item.entry),
+      note: '导入会创建新的已确认记忆；不会覆盖现有记录，也不会恢复回收站。旧编号、版本、信任标记和时间不会带进新库。',
+    };
+  }
+
+  async function markdownImportCommit(body) {
+    if (body.confirm !== true) throw httpError(400, '需要明确确认才能导入');
+    const files = importFiles(body);
+    const parsed = await planMarkdownImport(files);
+    const imported = [];
+    const skipped = [];
+    const failed = [];
+    // Re-check after each write so duplicates inside this batch are skipped even
+    // when the vault changes between preview and confirmation.
+    const accepted = new Set();
+    for (const item of parsed) {
+      const entry = item.entry;
+      if (entry.status !== 'ready') { skipped.push({ name: entry.name, title: entry.title, reason: entry.reason }); continue; }
+      const key = importDuplicateKey(item.input.title, item.input.body);
+      if (accepted.has(key)) { skipped.push({ name: entry.name, title: entry.title, reason: '和同一批里前面的文件内容相同，已跳过' }); continue; }
+      try {
+        const saved = await ownerMutation({ cmd: ['owner-add', vaultDir], input: JSON.stringify(item.input) });
+        accepted.add(key);
+        imported.push({ name: entry.name, title: entry.title, id: saved.result && saved.result.id ? saved.result.id : '' });
+      } catch (error) {
+        failed.push({ name: entry.name, title: entry.title, error: error && error.message ? error.message : String(error) });
+      }
+    }
+    return {
+      ok: true,
+      counts: { total: parsed.length, imported: imported.length, skipped: skipped.length, failed: failed.length },
+      imported, skipped, failed,
+    };
+  }
+
   async function dispatch(req, res) {
     const method = req.method || 'GET';
     const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -861,7 +1118,7 @@ export function apply(ctx, config = {}) {
     else if (sub.startsWith(`${ROUTE}/`)) sub = sub.slice(ROUTE.length);
 
     if (method === 'GET' && sub === '/overview') {
-      sendJson(res, 200, await overview());
+      sendJson(res, 200, await overview(url.searchParams.get('quick') === '1'));
       return;
     }
     if (method === 'GET' && sub === '/recall-status') {
@@ -898,6 +1155,16 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, await exportPlaintext(await readJson(req)));
       return;
     }
+    if (method === 'POST' && sub === '/import/preview') {
+      if (!sameOrigin(req)) throw httpError(403, '不接受跨站请求');
+      sendJson(res, 200, await markdownImportPreview(await readJson(req, IMPORT_MAX_REQUEST_BYTES)));
+      return;
+    }
+    if (method === 'POST' && sub === '/import/commit') {
+      if (!sameOrigin(req)) throw httpError(403, '不接受跨站请求');
+      sendJson(res, 200, await markdownImportCommit(await readJson(req, IMPORT_MAX_REQUEST_BYTES)));
+      return;
+    }
     if (method === 'POST' && sub === '/owner-add') {
       if (!sameOrigin(req)) throw httpError(403, '不接受跨站请求');
       const input = JSON.stringify(recordInput(await readJson(req)));
@@ -922,7 +1189,7 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, await ownerMutation({ cmd: [`owner-${verb}`, vaultDir, id] }));
       return;
     }
-    if (['/overview', '/recall-status', '/extract-status', '/settings', '/settings/model/download', '/decide', '/export', '/owner-add', '/owner-update', '/owner-trash', '/owner-restore', '/owner-purge'].includes(sub)) throw httpError(405, '不支持的请求方法');
+    if (['/overview', '/recall-status', '/extract-status', '/settings', '/settings/model/download', '/decide', '/export', '/import/preview', '/import/commit', '/owner-add', '/owner-update', '/owner-trash', '/owner-restore', '/owner-purge'].includes(sub)) throw httpError(405, '不支持的请求方法');
     throw httpError(404, '没有这个接口');
   }
 

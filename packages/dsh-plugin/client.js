@@ -912,6 +912,159 @@ window.__ModuleLoader__.load({
   .pai-root:not(.pai-inline-root) .pai-tab { padding: 0 8px; font-size: 12.5px; }
 }
 
+/* Markdown import lives in Data → 数据与导出, after export. */
+.pai-import-box { margin-top: 12px; padding: 14px 15px; border-radius: 14px; border: 1px solid var(--pai-border); background: color-mix(in srgb, var(--pai-layer2) 72%, var(--pai-layer)); }
+.pai-import-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+.pai-import-input { display: none; }
+.pai-import-hint { color: var(--pai-text3); font-size: 11.9px; line-height: 1.65; }
+.pai-import-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 9px; font-size: 12.4px; color: var(--pai-text2); }
+.pai-import-count { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11.7px; font-weight: 650; white-space: nowrap; }
+.pai-import-count-ready { color: #15805f; background: rgba(16, 185, 129, .11); }
+.pai-import-count-skip { color: #8a6328; background: rgba(245, 158, 11, .13); }
+.pai-import-count-bad { color: #b23d56; background: rgba(244, 63, 94, .10); }
+.pai-import-list { display: flex; flex-direction: column; gap: 5px; max-height: 238px; overflow: auto; margin-top: 9px; padding-right: 2px; }
+.pai-import-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--pai-border); background: var(--pai-layer); min-width: 0; }
+.pai-import-item-main { flex: 1; min-width: 0; }
+.pai-import-item-title { font-size: 12.6px; font-weight: 650; color: var(--pai-text); line-height: 1.5; overflow-wrap: anywhere; }
+.pai-import-item-name { margin-top: 2px; font-size: 11.2px; color: var(--pai-text3); line-height: 1.45; overflow-wrap: anywhere; }
+.pai-import-item-reason { margin-top: 4px; font-size: 11.6px; color: var(--pai-text2); line-height: 1.55; overflow-wrap: anywhere; }
+.pai-import-tag { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 650; white-space: nowrap; margin-top: 1px; }
+.pai-import-tag-ready { color: #15805f; background: rgba(16, 185, 129, .11); }
+.pai-import-tag-skip { color: #8a6328; background: rgba(245, 158, 11, .13); }
+.pai-import-tag-bad { color: #b23d56; background: rgba(244, 63, 94, .10); }
+.pai-import-result { margin-top: 12px; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(16, 185, 129, .22); background: rgba(16, 185, 129, .075); color: var(--pai-text); font-size: 12.5px; line-height: 1.65; }
+.pai-import-result-has-fail { border-color: rgba(245, 158, 11, .28); background: rgba(245, 158, 11, .095); }
+.pai-import-result strong { color: var(--pai-text); font-weight: 700; }
+.pai-root:not(.pai-inline-root) .pai-import-box { background: #f4f2fb; border-color: rgba(100, 86, 188, .13); }
+.pai-root:not(.pai-inline-root) .pai-import-item { background: #fcfbff; border-color: rgba(96, 82, 180, .13); }
+.pai-root:not(.pai-inline-root) .pai-import-item-title { color: #1b2043; }
+.pai-root:not(.pai-inline-root) .pai-import-item-name,
+.pai-root:not(.pai-inline-root) .pai-import-hint { color: #8589a5; }
+.pai-root:not(.pai-inline-root) .pai-import-item-reason { color: #555b7d; }
+@container pai (max-width: 520px) {
+  .pai-import-box { padding: 12px; }
+  .pai-import-actions .pai-btn { flex: 1 1 100%; }
+}
+
+/* ── Readable pane layout (v1.0.2) ─────────────────────────────────
+   The DSH settings modal is a fixed-width pane, not a web page. Keep
+   summary data in two comfortable columns there; never squeeze four
+   mixed-length labels or let the toolbar push its buttons outside
+   the panel. Wide layouts still get the compact four-column row. */
+.pai-root:not(.pai-inline-root) .pai-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.pai-root:not(.pai-inline-root) .pai-stat {
+  display: flex;
+  align-items: flex-start;
+  min-height: 74px;
+  padding: 13px 14px;
+  gap: 10px;
+}
+.pai-root:not(.pai-inline-root) .pai-stat > div:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pai-root:not(.pai-inline-root) .pai-stat-num {
+  font-size: 22px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pai-root:not(.pai-inline-root) .pai-stat-label {
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  line-height: 1.45;
+}
+.pai-root:not(.pai-inline-root) .pai-toolbar {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 9px 55px;
+  overflow: visible;
+}
+.pai-root:not(.pai-inline-root) .pai-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: initial;
+  width: 100%;
+  min-width: 0;
+  gap: 3px;
+  overflow: visible;
+  scrollbar-width: none;
+}
+.pai-root:not(.pai-inline-root) .pai-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: initial;
+  width: auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 5px;
+  gap: 4px;
+  font-size: 12.8px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pai-root:not(.pai-inline-root) .pai-toolbar-actions {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  display: flex;
+  flex: initial;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  width: auto;
+  gap: 6px;
+  min-width: 0;
+}
+.pai-root:not(.pai-inline-root) .pai-toolbar-actions .pai-btn,
+.pai-root:not(.pai-inline-root) .pai-toolbar-actions .pai-refresh {
+  flex: 0 0 auto;
+  height: 36px;
+  margin: 0;
+  line-height: 1;
+}
+@container pai (max-width: 860px) {
+  .pai-root:not(.pai-inline-root) .pai-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-stat {
+    min-height: 72px;
+    padding: 13px 15px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-stat-label { white-space: normal; }
+  .pai-root:not(.pai-inline-root) .pai-toolbar {
+    padding: 8px 9px 56px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-tabs { width: 100%; }
+  .pai-root:not(.pai-inline-root) .pai-toolbar-actions {
+    width: auto;
+    justify-content: flex-end;
+    padding: 0;
+  }
+}
+@container pai (max-width: 560px) {
+  .pai-root:not(.pai-inline-root) .pai-tab {
+    height: 38px;
+    padding: 0 4px;
+    gap: 3px;
+    flex-direction: row;
+    font-size: 12px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-stat {
+    min-height: 68px;
+    padding: 12px;
+  }
+}
+
 `;
 
     if (typeof document !== 'undefined') {
@@ -936,6 +1089,7 @@ window.__ModuleLoader__.load({
       folder: ['M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'],
       tag: ['M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V4h9l8.6 8.6a.6.6 0 0 1 0 .8Z','M7.5 8.5h.01'],
       download: ['M12 3v12m0 0 5-5m-5 5-5-5M4 21h16'],
+      upload: ['M12 16V4m0 0 5 5m-5-5-5 5M4 20h16'],
       shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z'],
       lock: ['M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z', 'M8 11V7a4 4 0 0 1 8 0v4'],
       sparkles: ['m12 3-1.9 4.1L6 9l4.1 1.9L12 15l1.9-4.1L18 9l-4.1-1.9L12 3Z', 'M19 15l-.9 1.9L16 18l2.1.9L19 21l.9-2.1L22 18l-2.1-1.1L19 15Z'],
@@ -1191,7 +1345,7 @@ window.__ModuleLoader__.load({
         if (!latestTurn) { if (aliveRef.current) setPending([]); return; }
         try {
           const wanted = idsKey ? idsKey.split(',') : [];
-          const next = await api('/overview');
+          const next = await api('/overview?quick=1');
           let inChat = false;
           try {
             const config = await api('/settings');
@@ -1376,7 +1530,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { minWidth: 0 } },
             h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI NOTEBOOK  ·  本地长期记忆'),
             h('h1', { className: 'pai-title' }, 'Personal AI 小本本'),
-            h('p', { className: 'pai-subtitle' }, 'AI 记得住，你管得住。相关的事它自己会想起来；从对话里顺手记下的线索，会先放在「待你确认」，你点头之后才进「已记住」。'))),
+            h('p', { className: 'pai-subtitle' }, 'AI 记得住，你管得住。相关的事会自动想起；对话里提炼的线索先放「待你确认」，你点头后才写进「已记住」。'))),
         h('div', { className: 'pai-hero-side' },
           h('div', { className: 'pai-status-row' },
             h('span', { className: 'pai-pill pai-pill-blue' }, h(Icon, { name: 'lock', size: 12, strokeWidth: 2 }), '本地加密'),
@@ -1386,8 +1540,11 @@ window.__ModuleLoader__.load({
             h('span', null, '本地优先'), h('span', { className: 'pai-dot' }), h('span', null, '数据只在本机'))));
     }
 
-    function DataTab({ data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult, onRestore, onPurgeRequest, busyRecord }) {
+    function DataTab({ data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult,
+      importBusy, importPlan, importResult, importError, importInputRef, onImportPick, onImportCommit, onImportReset,
+      onRestore, onPurgeRequest, busyRecord }) {
       const integrity = data.integrity || {};
+      const verified = data.integrity && data.integrity.ok === true;
       const trashed = Array.isArray(data.trashed) ? data.trashed : [];
       const activeRecords = Array.isArray(data.records) ? data.records : [];
       const unverifiedCount = activeRecords.filter((r) => r.trust !== 'user_confirmed').length;
@@ -1407,8 +1564,56 @@ window.__ModuleLoader__.load({
             h('div', null,
               h('div', null, `已导出 ${exportResult.count ?? 0} 条明文记忆。`),
               h('code', { className: 'pai-code' }, exportResult.out_dir),
-              h('div', { style: { marginTop: 4, color: 'var(--pai-text2)', fontSize: '11.8px' } }, '请妥善保管这份文件夹；需要清理时自己删掉即可，加密库不受影响。')))
+                h('div', { style: { marginTop: 4, color: 'var(--pai-text2)', fontSize: '11.8px' } }, '请妥善保管这份文件夹；需要清理时自己删掉即可，加密库不受影响。')))
         : null;
+      const planCounts = (importPlan && importPlan.counts) || {};
+      const planEntries = importPlan && Array.isArray(importPlan.entries) ? importPlan.entries : [];
+      const resultCounts = (importResult && importResult.counts) || {};
+      const resultProblems = importResult ? [...(Array.isArray(importResult.failed) ? importResult.failed : []), ...(Array.isArray(importResult.skipped) ? importResult.skipped : [])] : [];
+      const importResultView = importResult
+        ? h('div', { className: `pai-import-result${resultCounts.failed ? ' pai-import-result-has-fail' : ''}`, role: 'status' },
+            h('div', null,
+              h('strong', null, `回填结果：导入 ${resultCounts.imported ?? 0} 条，跳过 ${resultCounts.skipped ?? 0} 条${resultCounts.failed ? `，${resultCounts.failed} 条失败` : ''}。`),
+              resultCounts.imported ? h('div', { className: 'pai-import-hint' }, '导入的是新的已确认记录，可以切到「已记住」查看。') : null,
+              resultProblems.length ? h('div', { className: 'pai-import-list', style: { marginTop: 8 } },
+                resultProblems.slice(0, 12).map((item, i) => h('div', { key: `${i}-${item.name || 'item'}`, className: 'pai-import-item' },
+                  h('span', { className: `pai-import-tag ${item.error ? 'pai-import-tag-bad' : 'pai-import-tag-skip'}` }, item.error ? '失败' : '跳过'),
+                  h('div', { className: 'pai-import-item-main' },
+                    h('div', { className: 'pai-import-item-title' }, item.title || item.name || '未命名'),
+                    h('div', { className: 'pai-import-item-name' }, item.name || ''),
+                    h('div', { className: 'pai-import-item-reason' }, item.error || item.reason || '')))),
+                resultProblems.length > 12 ? h('div', { className: 'pai-import-hint' }, `还有 ${resultProblems.length - 12} 条未展开；可以重新选择文件预览后分批处理。`) : null) : null))
+        : null;
+      const importControls = h('div', { className: 'pai-import-box', 'aria-label': '导入 Markdown 明文' },
+        h('div', { className: 'pai-import-actions', style: { marginTop: 0 } },
+          h('input', { ref: importInputRef, type: 'file', className: 'pai-import-input', accept: '.md,.markdown,text/markdown', multiple: true, onChange: onImportPick, disabled: importBusy, 'aria-label': '选择小本本导出的 Markdown 文件' }),
+          h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', disabled: importBusy, onClick: () => { if (importInputRef.current) importInputRef.current.click(); } },
+            h(Icon, { name: importBusy ? 'refresh' : 'upload', size: 14, className: importBusy ? 'pai-spin' : undefined }),
+            importBusy ? '正在处理…' : (importPlan ? '重新选文件…' : '选择 Markdown 文件…')),
+          h('span', { className: 'pai-import-hint' }, '可一次多选，最多 200 个；建议用导出后没改过格式的 .md。')),
+        importError ? h('div', { className: 'pai-warn-box', role: 'alert', style: { marginTop: 10 } }, h(Icon, { name: 'alert', size: 14 }), h('span', null, importError)) : null,
+        importPlan ? h('div', { className: 'pai-import-box', role: 'region', 'aria-label': '导入预览' },
+          h('div', { className: 'pai-import-summary' },
+            h('span', null, `已检查 ${importPlan.total ?? planEntries.length} 个文件：`),
+            h('span', { className: 'pai-import-count pai-import-count-ready' }, `可导入 ${planCounts.ready ?? 0}`),
+            h('span', { className: 'pai-import-count pai-import-count-skip' }, `重复 ${planCounts.duplicate ?? 0}，会跳过`),
+            h('span', { className: 'pai-import-count pai-import-count-bad' }, `格式不符 ${planCounts.invalid ?? 0}`)),
+          h('div', { className: 'pai-import-hint' }, importPlan.note || '导入只新增记录，不会覆盖已有记忆。'),
+          h('div', { className: 'pai-import-list' }, planEntries.map((entry, i) => h('div', { key: `${i}-${entry.name}`, className: 'pai-import-item' },
+            h('span', { className: `pai-import-tag ${entry.status === 'ready' ? 'pai-import-tag-ready' : entry.status === 'duplicate' ? 'pai-import-tag-skip' : 'pai-import-tag-bad'}` },
+              entry.status === 'ready' ? '可导入' : entry.status === 'duplicate' ? '重复，跳过' : '格式不符'),
+            h('div', { className: 'pai-import-item-main' },
+              h('div', { className: 'pai-import-item-title' }, entry.title || entry.name),
+              h('div', { className: 'pai-import-item-name' }, entry.status === 'ready' ? entry.name : '（读不出标题）'),
+              entry.reason ? h('div', { className: 'pai-import-item-reason' }, entry.reason) : null,
+              entry.status === 'ready' ? h('div', { className: 'pai-import-item-name' },
+                `${(CATS[entry.category] && CATS[entry.category].label) || entry.category} · ${(SENS[entry.sensitivity] && SENS[entry.sensitivity].label) || entry.sensitivity}${entry.project ? ` · ${entry.project}` : ''} · ${entry.chars} 字`) : null)))),
+          h('div', { className: 'pai-import-actions' },
+            h('button', { type: 'button', className: 'pai-btn pai-btn-primary', disabled: importBusy || !(planCounts.ready > 0), onClick: onImportCommit },
+              h(Icon, { name: importBusy ? 'refresh' : 'check', size: 14, className: importBusy ? 'pai-spin' : undefined }),
+              importBusy ? '正在导入…' : `确认导入 ${planCounts.ready ?? 0} 条`),
+            h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', disabled: importBusy, onClick: onImportReset }, '取消'))) : null,
+        importResultView);
       return h('div', { className: 'pai-pane' },
         h('section', { className: 'pai-panel', 'aria-label': '本机数据状态' },
           h('div', { className: 'pai-panel-head' },
@@ -1429,7 +1634,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-info-row' },
               h('div', { className: 'pai-info-label' }, '完整性'),
               h('div', { className: 'pai-info-value' },
-                h('span', { className: 'pai-inline-ok' }, h(Icon, { name: 'shield', size: 13, strokeWidth: 2 }), '校验通过'),
+                verified ? h('span', { className: 'pai-inline-ok' }, h(Icon, { name: 'shield', size: 13, strokeWidth: 2 }), '校验通过') : '完整性尚未校验',
                 `　审计链 ${integrity.audit_entries ?? 0} 条，只记元数据与指纹，不记正文。`)),
             h('div', { className: 'pai-info-row' },
               h('div', { className: 'pai-info-label' }, '占用空间'),
@@ -1450,6 +1655,16 @@ window.__ModuleLoader__.load({
             !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${activeRecords.length} 条已记住的记忆可导出${unverifiedCount ? `（其中 ${unverifiedCount} 条 AI 自记尚未核验）` : ''}（回收站里的不导出）`) : null,
             exportAction),
           exportResultView),
+        h('section', { className: 'pai-panel', 'aria-label': '回填 Markdown 明文' },
+          h('div', { className: 'pai-panel-head' },
+            h('div', { className: 'pai-panel-icon pai-bg-blue' }, h(Icon, { name: 'upload', size: 18 })),
+            h('div', null,
+              h('h2', { className: 'pai-panel-title' }, '回填 Markdown 明文'),
+              h('p', { className: 'pai-panel-desc' }, '把小本本导出的 .md 文件重新写回这个加密库。换电脑、误删后想找回时用；只新增，不覆盖已有记忆。'))),
+          h('div', { className: 'pai-warn-box' },
+            h(Icon, { name: 'alert', size: 14 }),
+            h('span', null, '回填会按文件重新生成已确认记忆，原编号、版本历史、AI 自记的未核验标记和时间不会还原；文件里改过的标题或正文会按改写后的内容导入。回收站里的同名记录不算重复。请先预览再确认。')),
+          importControls),
         h('section', { className: 'pai-panel', 'aria-label': '回收站' },
           h('div', { className: 'pai-panel-head' },
             h('div', { className: 'pai-panel-icon pai-bg-rose' }, h(Icon, { name: 'trash', size: 18 })),
@@ -1569,6 +1784,12 @@ window.__ModuleLoader__.load({
       const [confirmExport, setConfirmExport] = useState(false);
       const [exportBusy, setExportBusy] = useState(false);
       const [exportResult, setExportResult] = useState(null);
+      const [importBusy, setImportBusy] = useState(false);
+      const [importPlan, setImportPlan] = useState(null);
+      const [importResult, setImportResult] = useState(null);
+      const [importError, setImportError] = useState('');
+      const [importFiles, setImportFiles] = useState([]);
+      const importInputRef = useRef(null);
       const [settingsData, setSettingsData] = useState(null);
       const [settingsLoading, setSettingsLoading] = useState(false);
       const [settingsBusy, setSettingsBusy] = useState(false);
@@ -1576,13 +1797,33 @@ window.__ModuleLoader__.load({
       const busyRef = useRef(false);
       const aliveRef = useRef(true);
       const quietTickRef = useRef(false);
+      // Polling reads only the cheap overview. Reuse the last successful
+      // verification while the vault's committed state epoch is unchanged;
+      // a manual refresh or any owner mutation asks Core to verify again.
+      const integrityCacheRef = useRef({ epoch: null, value: null });
 
       const load = useCallback(async (silent = false) => {
         if (!silent) setRefreshing(true);
         try {
-          const next = await api('/overview');
+          const next = await api(silent ? '/overview?quick=1' : '/overview');
+          let hydrated = next;
+          if (!hydrated.integrity) {
+            const cached = integrityCacheRef.current;
+            if (cached.value && cached.epoch === hydrated.state_epoch) {
+              hydrated = { ...hydrated, integrity: cached.value };
+            } else {
+              // Somebody changed the vault since our last check. Pay for one
+              // full verification now, then resume using the cached result.
+              hydrated = await api('/overview');
+            }
+          }
+          if (hydrated.integrity && hydrated.integrity.ok === true) {
+            integrityCacheRef.current = { epoch: hydrated.state_epoch, value: hydrated.integrity };
+          } else {
+            integrityCacheRef.current = { epoch: null, value: null };
+          }
           if (!aliveRef.current) return;
-          setData(next);
+          setData(hydrated);
           setLoadError('');
         } catch (e) {
           if (!aliveRef.current) return;
@@ -1746,6 +1987,62 @@ window.__ModuleLoader__.load({
         } finally {
           setExportBusy(false);
         }
+      }
+
+      async function onImportPick(event) {
+        const picked = Array.from((event.target && event.target.files) || []);
+        event.target.value = '';
+        if (!picked.length || importBusy) return;
+        setImportBusy(true);
+        setImportError('');
+        setImportPlan(null);
+        setImportResult(null);
+        setNotice(null);
+        try {
+          const files = await Promise.all(picked.map(async (file) => ({ name: file.name, text: await file.text() })));
+          const plan = await api('/import/preview', { method: 'POST', body: { files } });
+          setImportFiles(files);
+          setImportPlan(plan);
+        } catch (e) {
+          setImportFiles([]);
+          setImportError(e.message || String(e));
+          setNotice({ kind: 'error', text: `没能预览这些文件：${e.message || String(e)}` });
+        } finally {
+          setImportBusy(false);
+        }
+      }
+
+      async function onImportCommit() {
+        if (importBusy || !importPlan || !importFiles.length) return;
+        const ready = importPlan.counts && importPlan.counts.ready ? importPlan.counts.ready : 0;
+        if (!ready) return;
+        setImportBusy(true);
+        setImportError('');
+        setNotice(null);
+        try {
+          const r = await api('/import/commit', { method: 'POST', body: { files: importFiles, confirm: true } });
+          const c = r.counts || { imported: 0, skipped: 0, failed: 0 };
+          setImportResult(r);
+          setImportPlan(null);
+          setImportFiles([]);
+          const text = `回填完成：导入 ${c.imported} 条，跳过 ${c.skipped} 条${c.failed ? `，${c.failed} 条失败` : ''}。`;
+          setNotice({ kind: c.failed ? 'error' : 'success', text });
+          await load(false);
+        } catch (e) {
+          setImportError(e.message || String(e));
+          setNotice({ kind: 'error', text: `没有导入成功：${e.message || String(e)}` });
+        } finally {
+          setImportBusy(false);
+        }
+      }
+
+      function onImportReset() {
+        if (importBusy) return;
+        setImportPlan(null);
+        setImportFiles([]);
+        setImportResult(null);
+        setImportError('');
+        if (importInputRef.current) importInputRef.current.value = '';
       }
 
       async function loadSettings(silent = false) {
@@ -1927,6 +2224,7 @@ window.__ModuleLoader__.load({
                 busy: busyRecord === `confirm:${record.id}`,
               }))) : null,
         tab === 'data' ? h(DataTab, { data, onExport, exportBusy, confirmExport, setConfirmExport, exportResult,
+          importBusy, importPlan, importResult, importError, importInputRef, onImportPick, onImportCommit, onImportReset,
           onRestore: (r) => recordAction('restore', r, `「${r.title}」已经恢复到已记住里了。`),
           onPurgeRequest: (r) => setPurgeTarget(r), busyRecord }) : null,
         tab === 'settings' ? h(SettingsPanel, { data: settingsData, loading: settingsLoading, busy: settingsBusy, error: settingsError,

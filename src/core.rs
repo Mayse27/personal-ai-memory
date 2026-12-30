@@ -831,7 +831,11 @@ impl Vault {
     pub fn owner_purge(&mut self, id: &str) -> Result<serde_json::Value, String> {
         let _ = self.load_deleted(id)?;
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
+        let mut proposals_deleted = 0i64;
         let res = (|| -> Result<(), String> {
+            // A purge is permanent: proposal ciphertext can contain the same
+            // memory (new/update bodies) and must leave the vault with it.
+            proposals_deleted = e(self.conn.execute("DELETE FROM proposals WHERE target_id=?1", params![id]))? as i64;
             e(self.conn.execute("DELETE FROM record_versions WHERE record_id=?1", params![id]))?;
             let changed = e(self.conn.execute("DELETE FROM records WHERE id=?1 AND status='deleted'", params![id]))?;
             if changed != 1 { return Err(format!("record {id} is no longer in trash")); }
@@ -839,7 +843,7 @@ impl Vault {
             Ok(())
         })();
         match res {
-            Ok(()) => { e(self.conn.execute_batch("COMMIT"))?; let _ = self.mem.execute("DELETE FROM records_fts WHERE record_id=?1", params![id]); Ok(serde_json::json!({"id":id,"status":"purged","recoverable":false})) }
+            Ok(()) => { e(self.conn.execute_batch("COMMIT"))?; let _ = self.mem.execute("DELETE FROM records_fts WHERE record_id=?1", params![id]); Ok(serde_json::json!({"id":id,"status":"purged","recoverable":false,"proposals_deleted":proposals_deleted})) }
             Err(e) => { let _ = self.conn.execute_batch("ROLLBACK"); Err(e) }
         }
     }
@@ -1063,9 +1067,9 @@ impl Vault {
         let mut warning: Option<String> = None;
         let mut engine = "none".to_string();
         let mut used_substring = false;
-        let tokens = recall_tokens(q);
+        let tokens = recall_query_terms(q);
         if qlen > 0 && !tokens.is_empty() {
-            let expr = tokens.iter().take(32).map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(" OR ");
+            let expr = tokens.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(" OR ");
             let attempt: Result<Vec<String>, String> = (|| {
                 let mut st = e(self.mem.prepare("SELECT record_id FROM records_fts WHERE records_fts MATCH ?1 ORDER BY rank LIMIT 200"))?;
                 let rows = e(st.query_map(params![expr], |r| r.get::<_, String>(0)))?;
@@ -1256,7 +1260,19 @@ impl Vault {
     /// and is never an MCP tool: it returns the decrypted content the human owner
     /// needs in order to review a proposal, edit nothing, and see what is stored.
     pub fn ui_overview(&mut self) -> Result<serde_json::Value, String> {
+        self.ui_overview_mode(true)
+    }
+
+    /// Lightweight owner overview for frequent polling. It skips the full
+    /// audit/HMAC and whole-vault decrypt pass; callers keep the last full
+    /// integrity result only while `state_epoch` is unchanged.
+    pub fn ui_overview_quick(&mut self) -> Result<serde_json::Value, String> {
+        self.ui_overview_mode(false)
+    }
+
+    fn ui_overview_mode(&mut self, full_verify: bool) -> Result<serde_json::Value, String> {
         self.refresh_if_stale()?;
+        let state_epoch = self.audit_epoch_inner()?;
         let agents: i64 = e(self.conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)))?;
         let pending_raw = self.pending_proposals(None)?;
         let mut pending = Vec::new();
@@ -1275,7 +1291,7 @@ impl Vault {
         let mut records: Vec<MemoryRecord> = self.docs.values().cloned().collect();
         records.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         let trashed = self.list_trashed()?;
-        let integrity = self.verify()?;
+        let integrity = if full_verify { Some(self.verify()?) } else { None };
         let mut bytes: u64 = 0;
         if let Ok(rd) = std::fs::read_dir(&self.dir) {
             for ent in rd.flatten() {
@@ -1284,6 +1300,7 @@ impl Vault {
         }
         Ok(serde_json::json!({
             "ok": true, "vault_id": self.vault_id, "vault_dir": self.dir, "files_bytes": bytes,
+            "state_epoch": state_epoch,
             "counts": {"records": records.len(), "pending": pending.len(), "agents": agents, "trashed": trashed.len()},
             "pending": pending, "records": records, "trashed": trashed, "integrity": integrity,
             "locked_note": "private / restricted 记录只留在本机，不经 MCP；work / personal 按已授权范围提供给代理。"
@@ -1359,6 +1376,28 @@ fn recall_tokens(q: &str) -> Vec<String> {
         if seen.insert(t.to_string()) { out.push(t.to_string()); }
     }
     out
+}
+
+/// FTS query terms for automatic recall. Long natural-language turns keep
+/// their leading terms, but also always keep the trailing run: at least the
+/// last three substantive characters (up to six) must not fall off a fixed
+/// prefix cutoff. Trailing particles are harmless as OR terms and the tail is
+/// appended even if every other token was a stop word.
+fn recall_query_terms(q: &str) -> Vec<String> {
+    let mut terms: Vec<String> = recall_tokens(q).into_iter().take(32).collect();
+    let mut trailing: Vec<char> = q.chars().rev()
+        .filter(|c| c.is_alphanumeric() || is_cjk(*c))
+        .take(6).collect();
+    trailing.reverse();
+    let tail: String = trailing.into_iter().collect();
+    let mut tail_terms = recall_tokens(&tail);
+    if tail_terms.is_empty() && !tail.is_empty() {
+        tail_terms = fts_preprocess(&tail).split_whitespace().map(str::to_string).collect();
+    }
+    for t in tail_terms {
+        if !t.is_empty() && !terms.contains(&t) { terms.push(t); }
+    }
+    terms
 }
 
 /// Memory bodies are data, never markup we emit. Neutralise the envelope tag
@@ -1437,10 +1476,55 @@ fn fts_preprocess(s: &str) -> String {
     out.join(" ")
 }
 fn hit(d: &MemoryRecord, q: &str) -> SearchHit {
-    let snippet_src = if d.body.to_lowercase().contains(&q.to_lowercase()) { &d.body } else { &d.body };
-    let mut s: String = snippet_src.chars().take(160).collect();
-    if snippet_src.chars().count() > 160 { s.push('…'); }
+    let s = snippet_around(&d.body, q);
     SearchHit { id: d.id.clone(), title: d.title.clone(), snippet: s, sensitivity: d.sensitivity.clone(), project: d.project.clone(), category: d.category.clone(), version: d.version, trust: d.trust.clone(), engine: None, semantic_score: None }
+}
+
+/// Locate a term in original text using a lowercase copy only for matching.
+/// Returns (char position, char length), or None if lowercasing changed byte
+/// boundaries or the term is absent.
+fn snippet_probe(text: &str, probe: &str) -> Option<(usize, usize)> {
+    let p = probe.trim().to_lowercase();
+    if p.is_empty() { return None; }
+    let lower = text.to_lowercase();
+    let byte_pos = lower.find(&p)?;
+    let byte_end = byte_pos + p.len();
+    if !text.is_char_boundary(byte_pos) || !text.is_char_boundary(byte_end) { return None; }
+    Some((text[..byte_pos].chars().count(), p.chars().count()))
+}
+
+/// 160-character excerpt centred shortly before the matched term. Falls back
+/// to the leading text for semantic-only hits (no literal term in the body).
+fn snippet_around(text: &str, q: &str) -> String {
+    const LIMIT: usize = 160;
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= LIMIT { return text.to_string(); }
+    let mut probes: Vec<String> = Vec::new();
+    let qt = q.trim();
+    if !qt.is_empty() { probes.push(qt.to_string()); }
+    let mut trailing: Vec<char> = qt.chars().rev()
+        .filter(|c| c.is_alphanumeric() || is_cjk(*c))
+        .take(6).collect();
+    trailing.reverse();
+    let tail: String = trailing.into_iter().collect();
+    if !tail.is_empty() && !probes.contains(&tail) { probes.push(tail); }
+    // Bigram terms in reverse order prioritise the end of a long question.
+    for t in recall_query_terms(qt).iter().rev() {
+        if t.chars().count() >= 2 && !probes.contains(t) { probes.push(t.clone()); }
+    }
+    let found = probes.iter().find_map(|p| snippet_probe(text, p).map(|m| (p.clone(), m)));
+    let Some((_, (match_pos, _match_len))) = found else {
+        let mut lead: String = chars.iter().take(LIMIT).collect();
+        lead.push('…');
+        return lead;
+    };
+    let start = match_pos.saturating_sub(36).min(chars.len().saturating_sub(LIMIT));
+    let end = (start + LIMIT).min(chars.len());
+    let mut out = String::new();
+    if start > 0 { out.push('…'); }
+    out.extend(chars[start..end].iter());
+    if end < chars.len() { out.push('…'); }
+    out
 }
 
 #[cfg(test)]
@@ -1649,6 +1733,77 @@ mod tests {
             "category":"recent_happenings","title":"t","body":"b","trust":"user_confirmed"
         }));
         assert!(forged.is_err());
+    }
+
+    #[test]
+    fn owner_purge_removes_related_proposals_but_not_unrelated_ones() {
+        let (mut v, _agent, _dir) = fresh_vault("purge_proposals");
+        let rec = v.owner_add(&owner_record("work_experience", "待彻底清理的记录", "包含需要一并删除的提案正文", "work")).unwrap();
+        let id = rec["id"].as_str().unwrap().to_string();
+        v.owner_trash(&id).unwrap();
+        let ts = now();
+        for (pid, target, title) in [
+            ("prop_related_purge", Some(id.as_str()), "同一条记录的后续修改"),
+            ("prop_unrelated_purge", Some("rec_someone_else"), "别的记录"),
+        ] {
+            let p = ProposalStored {
+                id: pid.into(), kind: "update".into(), target_id: target.map(str::to_string), base_version: Some(1),
+                title: title.into(), body: "不应残留的提案密文".into(), project: String::new(), tags: vec![],
+                sensitivity: Some("work".into()), reason: "清理范围测试".into(), category: "work_experience".into(),
+                agent_id: "dsh".into(), created_at: ts.clone(),
+            };
+            let blob = v.seal_blob(pid, 1, "proposal", &serde_json::to_vec(&p).unwrap()).unwrap();
+            v.conn.execute(
+                "INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'pending',?2,'dsh',1,?3,?4)",
+                params![pid, target, ts, blob],
+            ).unwrap();
+        }
+        let purged = v.owner_purge(&id).expect("purge trashed record");
+        assert_eq!(purged["proposals_deleted"], 1);
+        let related: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE target_id=?1", params![id], |r| r.get(0)).unwrap();
+        let unrelated: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE id='prop_unrelated_purge'", [], |r| r.get(0)).unwrap();
+        let versions: i64 = v.conn.query_row("SELECT COUNT(*) FROM record_versions WHERE record_id=?1", params![id], |r| r.get(0)).unwrap();
+        assert_eq!((related, unrelated, versions), (0, 1, 0));
+        v.verify().expect("audit chain remains valid after scoped purge");
+    }
+
+    #[test]
+    fn recall_terms_keep_trailing_subject_beyond_prefix_budget() {
+        let query = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥春夏秋冬东南西北上下左右前后内外天地玄黄宇宙洪荒日月盈昃辰宿列张";
+        assert!(recall_tokens(query).len() > 32, "fixture must exceed the leading-term budget");
+        let terms = recall_query_terms(query);
+        assert!(terms.len() > 32, "trailing terms were dropped: {terms:?}");
+        assert!(terms.iter().any(|t| t == "宿列" || t == "列张" || t == "张"), "missing trailing subject: {terms:?}");
+    }
+
+    #[test]
+    fn search_snippet_moves_to_match_and_keeps_empty_fallback() {
+        let filler = "这是一段与检索目标无关的背景说明，用来把真正有用的信息推到固定长度之外。";
+        let text = format!("{}这里开始记载离线备份的步骤：先停进程，再复制数据库和密钥到安全位置，最后核对完整性。{}", filler.repeat(8), filler.repeat(2));
+        assert!(text.chars().count() > 300);
+        let excerpt = snippet_around(&text, "请告诉我数据库离线备份怎么安排");
+        assert!(excerpt.contains("离线备份"), "snippet did not move to the match: {excerpt}");
+        assert!(excerpt.chars().count() <= 162, "snippet is not bounded: {}", excerpt.chars().count());
+        assert!(excerpt.starts_with('…'), "excerpt should show leading trim: {excerpt}");
+        let fallback = snippet_around(&text, "毫不相干的结尾词");
+        assert!(fallback.ends_with('…') || fallback.ends_with('。'));
+        assert!(fallback.starts_with("这是一段与检索目标无关"), "fallback should remain the leading text: {fallback}");
+    }
+
+    #[test]
+    fn quick_overview_skips_integrity_while_full_overview_still_verifies() {
+        let (mut v, _agent, _dir) = fresh_vault("overview_quick");
+        let rec = v.owner_add(&owner_record("recent_happenings", "概览刷新测试", "轮询不应触发全量校验", "work")).unwrap();
+        let _id = rec["id"].as_str().unwrap();
+        let baseline = v.verify().unwrap()["audit_entries"].as_u64().unwrap();
+        let quick = v.ui_overview_quick().unwrap();
+        assert!(quick["integrity"].is_null(), "quick overview unexpectedly verified: {}", quick["integrity"]);
+        assert_eq!(quick["records"].as_array().unwrap().len(), 1);
+        assert!(!quick["state_epoch"].as_str().unwrap_or("").is_empty());
+        assert_eq!(v.verify().unwrap()["audit_entries"].as_u64().unwrap(), baseline, "quick overview must not append audit rows");
+        let full = v.ui_overview().unwrap();
+        assert_eq!(full["integrity"]["ok"], true);
+        assert_eq!(full["integrity"]["records"], 1);
     }
 
     #[test]
