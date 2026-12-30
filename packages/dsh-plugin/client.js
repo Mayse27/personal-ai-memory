@@ -1050,6 +1050,14 @@ window.__ModuleLoader__.load({
     justify-content: flex-end;
     padding: 0;
   }
+  /* Settings pane is narrower than the full page: full-width pending cards */
+  .pai-root:not(.pai-inline-root) .pai-pending-grid {
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .pai-root:not(.pai-inline-root) .pai-pending-column { display: contents; }
+  .pai-root:not(.pai-inline-root) .pai-pending-grid .pai-card {
+    order: var(--pai-i); width: 100%; min-width: 0; margin-bottom: 0;
+  }
 }
 @container pai (max-width: 560px) {
   .pai-root:not(.pai-inline-root) .pai-tab {
