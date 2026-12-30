@@ -196,7 +196,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 - 通过 DSH 的 `system-prompt/assemble` 钩子自动召回：宿主在每次组装提示词时向已配置好的 Core 要一份新鲜的召回包，使用最新一条真实的用户消息（很短的指代追问如「那它呢」会连同上一段真实讨论的主题一起检索，纯确认语不扩写），并且只在召回包非空时注入。召回片段围绕命中处截取，不再只展示正文开头。召回包使用已授权的代理 token，不会在批准/拒绝后残留旧缓存。诊断信息只暴露调用元数据，不含记忆正文、token 或密钥。
 - `private` / `restricted` 记忆会从面向代理的读取与召回中排除；`work` / `personal` 需要给每个代理显式授权。插件通过本机 `personalai-core.exe` 直接读取库；不监听 TCP 端口。
 
-配置项和本地安装说明见 [插件 README](packages/dsh-plugin/README.md)。`Mayse27/personal-ai-memory#dsh-plugin` 已提交 DSH 插件市场收录 PR：[awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)，正在等待维护者审阅。
+配置项和本地安装说明见 [插件 README](packages/dsh-plugin/README.md)。`Mayse27/personal-ai-memory#dsh-plugin` 已收录进 DSH 插件市场（收录 PR：[awesome-dsh-plugin#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)），市场页面见 [awesome-dsh-plugin.com](https://awesome-dsh-plugin.com/p/Mayse27/personal-ai-memory--packages-dsh-plugin/)。
 
 ## 当前状态与路线图
 
@@ -215,7 +215,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 
 **接下来的有用步骤**
 
-- 跟进 DSH 插件市场收录 PR [#27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963) 的审阅反馈。
+- 跟进 DSH 插件市场条目更新到 v1.0.0（tarball 与描述同步）。
 - 补完 Codex / Claude Code / Antigravity 的端到端记忆体验验收：MCP 连接、工具列表和首轮握手已核对，界面里的写入、审阅与召回体验还要逐项走通。
 - 加密备份/恢复与整库回滚；明文 Markdown 回填已支持增量导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。
