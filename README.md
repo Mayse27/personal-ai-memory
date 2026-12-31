@@ -13,9 +13,9 @@
 - **你管得住**：后台自动提炼默认关闭，打开后新线索也只进「待你确认」，同意才进「已记住」；是否在对话里显示待审提醒还有独立开关。关于你的事、修改和删除同样要你点头。
 - **只在你电脑上**：本地加密、离线检索，私密级记忆不交给 AI。
 
-> **状态：** Windows 一键安装包（v1.0.1）已发布：[下载 PersonalAI-Setup-1.0.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.1/PersonalAI-Setup-1.0.1.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会替你下载这些客户端，也不捆离线语义模型。
+> **状态：** Windows 一键安装包（v1.0.2）已发布：[下载 PersonalAI-Setup-1.0.2.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.2/PersonalAI-Setup-1.0.2.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会替你下载这些客户端，也不捆离线语义模型。
 >
-> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v1.0.1）就行，插件自带本地核心，首次启动自己准备加密记忆库。
+> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v1.0.2）就行，插件自带本地核心，首次启动自己准备加密记忆库。
 
 ## 怎么安装
 
@@ -37,11 +37,11 @@
 
 ### 自己点：Windows 安装包
 
-[下载 PersonalAI-Setup-1.0.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.1/PersonalAI-Setup-1.0.1.exe)（约 6.9 MB）→ 双击 → 选安装位置 → 点「一键安装」。不需要 Rust 或终端。
+[下载 PersonalAI-Setup-1.0.2.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.2/PersonalAI-Setup-1.0.2.exe)（约 9.5 MB）→ 双击 → 选安装位置 → 点「一键安装」。不需要 Rust 或终端。
 
-装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **19.5 MB**，全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。安装包不附带离线语义模型。
+装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **28 MB**，全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。安装包不附带离线语义模型。
 
-校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.1)。DSH 用户不用这个包，走上面的插件路线；安装包检测到 DSH 插件会原样保留。
+校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.2)。DSH 用户不用这个包，走上面的插件路线；安装包检测到 DSH 插件会原样保留。
 
 ## 界面截图
 

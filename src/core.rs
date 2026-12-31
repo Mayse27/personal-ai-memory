@@ -1930,6 +1930,35 @@ mod tests {
     }
 
     #[test]
+    fn overview_counts_separate_recorded_memories_from_pending_proposals() {
+        let (mut v, agent, _dir) = fresh_vault("overview_lifecycle");
+        v.remember_confirmed(&agent, &owner_record("recent_happenings", "主人确认的第一条", "已写入，可直接检索", "work")).unwrap();
+        v.remember_confirmed(&agent, &owner_record("work_experience", "主人确认的第二条", "也是活跃记录", "work")).unwrap();
+        v.remember(&agent, &owner_record("recent_happenings", "AI 自记的第一条", "来源是 AI，但已经在已记住里", "work")).unwrap();
+        v.remember(&agent, &owner_record("project_decision", "AI 自记的第二条", "未确认来源不等于等待审批", "work")).unwrap();
+
+        let assert_counts = |v: &mut Vault, records: u64, pending: u64| {
+            for overview in [v.ui_overview_quick().unwrap(), v.ui_overview().unwrap()] {
+                assert_eq!(overview["counts"]["records"], records, "all active records belong in 已记住");
+                assert_eq!(overview["counts"]["pending"], pending, "only waiting proposals belong in 待你确认");
+                assert_eq!(overview["records"].as_array().unwrap().len() as u64, records);
+                assert_eq!(overview["pending"].as_array().unwrap().len() as u64, pending);
+            }
+        };
+        assert_counts(&mut v, 4, 0);
+        let ai_recorded = v.ui_overview().unwrap()["records"].as_array().unwrap()
+            .iter().filter(|r| r["trust"] == "unverified").count();
+        assert_eq!(ai_recorded, 2, "AI-recorded provenance is independent of the pending count");
+
+        let first = v.propose(&agent, &new_proposal("work_experience", "第一条待确认建议", "同意前不会写入已记住")).unwrap();
+        let _second = v.propose(&agent, &new_proposal("project_decision", "第二条待确认建议", "应计入待你确认")).unwrap();
+        let _third = v.propose(&agent, &new_proposal("recent_happenings", "将被拒绝的建议", "拒绝后不再等待")).unwrap();
+        assert_counts(&mut v, 4, 3);
+        v.decide(&first, false).unwrap();
+        assert_counts(&mut v, 4, 2);
+    }
+
+    #[test]
     fn local_semantic_search_adds_paraphrase_and_explicitly_warns_without_model() {
         let (mut v, agent, _dir) = fresh_vault("semantic_hybrid");
         let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

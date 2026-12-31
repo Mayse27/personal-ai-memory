@@ -1184,7 +1184,7 @@ window.__ModuleLoader__.load({
     }
 
     const KINDS = {
-      new: { label: '新记忆', tone: 'blue', card: 'pai-card-blue', icon: 'plus', approve: '同意记下', hint: '同意后才会写入已确认记忆' },
+      new: { label: '新记忆', tone: 'blue', card: 'pai-card-blue', icon: 'plus', approve: '同意记下', hint: '同意后才会写入已记住' },
       update: { label: '想更新', tone: 'amber', card: 'pai-card-amber', icon: 'edit', approve: '同意更新', hint: '同意后替换内容，旧版本留在历史里' },
       forget: { label: '想移入回收站', tone: 'rose', card: 'pai-card-rose', icon: 'trash', approve: '同意移入回收站', hint: '同意后先放回收站，之后可以恢复或彻底删除' },
     };
@@ -1204,6 +1204,30 @@ window.__ModuleLoader__.load({
     const CAT_KEYS = ['about_owner', 'work_experience', 'project_decision', 'recent_happenings'];
     const normCat = (c) => (CATS[c] && c !== 'uncategorized' ? c : 'uncategorized');
     const catOf = (r) => (CATS[normCat(r && r.category)] || CATS.uncategorized);
+    const VIEW_LABELS = Object.freeze({
+      awaiting: '待你确认',
+      remembered: '已记住',
+      aiRecorded: 'AI 自记',
+    });
+    const EMPTY_RECORDS = [];
+
+    // 「已记住」是库里可检索的活跃记录，包含主人确认过和 AI 自记。
+    // 「待你确认」只数真正的待处理提案，来源 trust 永远不参与这个计数。
+    function summarizeNotebook(data) {
+      const records = data && Array.isArray(data.records) ? data.records : EMPTY_RECORDS;
+      const pending = data && Array.isArray(data.pending) ? data.pending : [];
+      const trashed = data && Array.isArray(data.trashed) ? data.trashed : [];
+      const aiRecordedCount = records.filter((record) => record && record.trust !== 'user_confirmed').length;
+      return {
+        records,
+        pending,
+        trashed,
+        rememberedCount: records.length,
+        awaitingConfirmationCount: pending.length,
+        trashedCount: trashed.length,
+        aiRecordedCount,
+      };
+    }
 
     function Badge({ tone, icon, children }) {
       return h('span', { className: `pai-badge pai-badge-${tone}` }, icon ? h(Icon, { name: icon, size: 12, strokeWidth: 2 }) : null, children);
@@ -1441,7 +1465,7 @@ window.__ModuleLoader__.load({
           await api('/decide', { method: 'POST', body: { id: item.id, decision } });
           let text;
           if (decision === 'reject') text = item.kind === 'forget' ? '好，这条记忆先留着。' : '好，这条先不记。';
-          else if (item.kind === 'new') text = '记下了。它现在是已确认记忆，只按授权范围提供。';
+          else if (item.kind === 'new') text = '记下了。它已经放进「已记住」，只按授权范围提供。';
           else if (item.kind === 'update') text = '改好了。新内容已替换，原版本留在版本历史里。';
           else text = '已移入回收站。要恢复或彻底删除，可以到小本本的「数据与导出」。';
           setNotice({ kind: 'success', text });
@@ -1478,18 +1502,18 @@ window.__ModuleLoader__.load({
       const sens = SENS[record.sensitivity] || SENS.personal;
       const body = String(record.body || '');
       const long = body.length > 96 || body.split('\n').length > 2;
-      const unverified = record.trust !== 'user_confirmed';
+      const aiRecorded = record.trust !== 'user_confirmed';
       return h('article', { className: 'pai-record' },
         h('div', { className: 'pai-record-head' },
           h('div', { className: 'pai-record-title-wrap' },
             h('h3', { className: 'pai-record-title' }, record.title),
             h(CatBadge, { value: record.category }),
             h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label),
-            unverified ? h('span', { className: 'pai-badge pai-badge-amber', title: 'AI 直接记下的工作线索，还没经你核验；不是主人确认过的记忆。' }, 'AI 自记 · 未核验') : null),
+            aiRecorded ? h('span', { className: 'pai-badge pai-badge-amber', title: '这条由 AI 直接写入，作者是 AI；已经是可检索的记忆。' }, VIEW_LABELS.aiRecorded) : null),
           h('div', { className: 'pai-record-actions' },
-            unverified ? h('button', { type: 'button', className: 'pai-verify-btn', title: '确认这条 AI 自记靠谱，转为已确认记忆', 'aria-label': `核验 ${record.title}`, disabled: !!busy, onClick: () => onConfirm(record) },
+            aiRecorded ? h('button', { type: 'button', className: 'pai-verify-btn', title: '把这条标为主人确认过的记忆，不改标题、正文或作者', 'aria-label': `标为已确认 ${record.title}`, disabled: !!busy, onClick: () => onConfirm(record) },
               busy ? h(Icon, { name: 'refresh', size: 13, className: 'pai-spin' }) : h(Icon, { name: 'checkCircle', size: 13 }),
-              busy ? '核验中…' : '核验') : null,
+              busy ? '标记中…' : '标为已确认') : null,
             h('button', { type: 'button', className: 'pai-icon-btn', title: '编辑这条', 'aria-label': `编辑 ${record.title}`, onClick: () => onEdit(record) }, h(Icon, { name: 'edit', size: 14 })),
             h('button', { type: 'button', className: 'pai-icon-btn pai-icon-rose', title: '移入回收站', 'aria-label': `移入回收站 ${record.title}`, onClick: () => onTrash(record) }, h(Icon, { name: 'trash', size: 14 })))),
         h('p', { className: `pai-record-body${expanded ? ' pai-open' : ''}` }, body),
@@ -1572,7 +1596,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { minWidth: 0 } },
             h('div', { className: 'pai-eyebrow' }, 'PERSONAL AI NOTEBOOK  ·  本地长期记忆'),
             h('h1', { className: 'pai-title' }, 'Personal AI 小本本'),
-            h('p', { className: 'pai-subtitle' }, 'AI 记得住，你管得住。相关的事会自动想起；对话里提炼的线索先放「待你确认」，你点头后才写进「已记住」。'))),
+            h('p', { className: 'pai-subtitle' }, 'AI 记得住，你管得住。相关的事会自动想起；你亲手记的直接写入，AI 递来的提议先放「待你确认」，等你点头。'))),
         h('div', { className: 'pai-hero-side' },
           h('div', { className: 'pai-status-row' },
             h('span', { className: 'pai-pill pai-pill-blue' }, h(Icon, { name: 'lock', size: 12, strokeWidth: 2 }), '本地加密'),
@@ -1587,12 +1611,10 @@ window.__ModuleLoader__.load({
       onRestore, onPurgeRequest, busyRecord }) {
       const integrity = data.integrity || {};
       const verified = data.integrity && data.integrity.ok === true;
-      const trashed = Array.isArray(data.trashed) ? data.trashed : [];
-      const activeRecords = Array.isArray(data.records) ? data.records : [];
-      const unverifiedCount = activeRecords.filter((r) => r.trust !== 'user_confirmed').length;
+      const { trashed, rememberedCount, aiRecordedCount } = summarizeNotebook(data);
       const exportAction = confirmExport
         ? h('div', { className: 'pai-confirm' },
-            h('div', { className: 'pai-confirm-text' }, `确定把这 ${activeRecords.length} 条已记住的记忆导出为明文 Markdown 吗？${unverifiedCount ? `其中 ${unverifiedCount} 条是 AI 自记、还没经你核验。` : ''}`),
+            h('div', { className: 'pai-confirm-text' }, `确定把这 ${rememberedCount} 条已记住的记忆导出为明文 Markdown 吗？${aiRecordedCount ? `其中 ${aiRecordedCount} 条由 AI 自记，作者是 AI。` : ''}`),
             h('div', { className: 'pai-confirm-buttons' },
               h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: () => setConfirmExport(false), disabled: exportBusy }, '再想想'),
               h('button', { type: 'button', className: 'pai-btn pai-btn-danger', onClick: onExport, disabled: exportBusy },
@@ -1616,7 +1638,7 @@ window.__ModuleLoader__.load({
         ? h('div', { className: `pai-import-result${resultCounts.failed ? ' pai-import-result-has-fail' : ''}`, role: 'status' },
             h('div', null,
               h('strong', null, `回填结果：导入 ${resultCounts.imported ?? 0} 条，跳过 ${resultCounts.skipped ?? 0} 条${resultCounts.failed ? `，${resultCounts.failed} 条失败` : ''}。`),
-              resultCounts.imported ? h('div', { className: 'pai-import-hint' }, '导入的是新的已确认记录，可以切到「已记住」查看。') : null,
+              resultCounts.imported ? h('div', { className: 'pai-import-hint' }, '导入的记录已经写进「已记住」，可以切过去查看。') : null,
               resultProblems.length ? h('div', { className: 'pai-import-list', style: { marginTop: 8 } },
                 resultProblems.slice(0, 12).map((item, i) => h('div', { key: `${i}-${item.name || 'item'}`, className: 'pai-import-item' },
                   h('span', { className: `pai-import-tag ${item.error ? 'pai-import-tag-bad' : 'pai-import-tag-skip'}` }, item.error ? '失败' : '跳过'),
@@ -1662,7 +1684,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-panel-icon pai-bg-blue' }, h(Icon, { name: 'database', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '本机数据'),
-              h('p', { className: 'pai-panel-desc' }, '你确认过的、AI 自记待核验的记忆，等待审阅的提议和回收站，都收在这一个加密库里。'))),
+              h('p', { className: 'pai-panel-desc' }, '你亲手记的、AI 自记的记忆，等待你审阅的提议和回收站，都收在这一个加密库里。'))),
           h('div', { className: 'pai-info-list' },
             h('div', { className: 'pai-info-row' },
               h('div', { className: 'pai-info-label' }, '存放位置'),
@@ -1689,12 +1711,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-panel-icon pai-bg-violet' }, h(Icon, { name: 'download', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '导出 Markdown 明文'),
-              h('p', { className: 'pai-panel-desc' }, '把已记住的记忆（包括还没核验的 AI 自记）导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
+              h('p', { className: 'pai-panel-desc' }, '把已记住的记忆（包括 AI 自记）导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
           h('div', { className: 'pai-warn-box' },
             h(Icon, { name: 'alert', size: 14 }),
             h('span', null, '导出的是明文，一旦生成就会离开加密库。请只放到你信任并受保护的位置；旧的导出文件不会跟着「忘记」或删除自动消失。')),
           h('div', { className: 'pai-export-row' },
-            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${activeRecords.length} 条已记住的记忆可导出${unverifiedCount ? `（其中 ${unverifiedCount} 条 AI 自记尚未核验）` : ''}（回收站里的不导出）`) : null,
+            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${rememberedCount} 条已记住的记忆可导出${aiRecordedCount ? `（其中 ${aiRecordedCount} 条由 AI 自记）` : ''}（回收站里的不导出）`) : null,
             exportAction),
           exportResultView),
         h('section', { className: 'pai-panel', 'aria-label': '回填 Markdown 明文' },
@@ -1705,7 +1727,7 @@ window.__ModuleLoader__.load({
               h('p', { className: 'pai-panel-desc' }, '把小本本导出的 .md 文件重新写回这个加密库。换电脑、误删后想找回时用；只新增，不覆盖已有记忆。'))),
           h('div', { className: 'pai-warn-box' },
             h(Icon, { name: 'alert', size: 14 }),
-            h('span', null, '回填会按文件重新生成已确认记忆，原编号、版本历史、AI 自记的未核验标记和时间不会还原；文件里改过的标题或正文会按改写后的内容导入。回收站里的同名记录不算重复。请先预览再确认。')),
+            h('span', null, '回填会按文件重新生成主人确认过的记忆，原编号、版本历史、AI 自记的作者与来源标记和时间不会还原；文件里改过的标题或正文会按改写后的内容导入。回收站里的同名记录不算重复。请先预览再确认。')),
           importControls),
         h('section', { className: 'pai-panel', 'aria-label': '回收站' },
           h('div', { className: 'pai-panel-head' },
@@ -1967,7 +1989,7 @@ window.__ModuleLoader__.load({
           await api('/decide', { method: 'POST', body: { id: item.id, decision } });
           let text;
           if (decision === 'reject') text = item.kind === 'forget' ? '好，这条记忆先留着。' : '好，这条先不记。';
-          else if (item.kind === 'new') text = '记下了。它现在是已确认记忆，放进了对应分区，只按授权范围提供。';
+          else if (item.kind === 'new') text = '记下了。它已经放进「已记住」的对应分区，只按授权范围提供。';
           else if (item.kind === 'update') text = '改好了。新内容已替换，原版本留在版本历史里。';
           else text = '已移入回收站。它不再参与搜索，要恢复或彻底删除可以去「数据与导出」。';
           setNotice({ kind: 'success', text });
@@ -2038,10 +2060,10 @@ window.__ModuleLoader__.load({
             sensitivity: record.sensitivity,
           };
           await api('/owner-update', { method: 'POST', body: { id: record.id, expected_version: record.version, record: keep } });
-          setNotice({ kind: 'success', text: '核验好了。这条仍是 AI 记下的，作者不改；从现在起算你确认过的记忆。' });
+          setNotice({ kind: 'success', text: '标好了。这条仍是 AI 记下的，作者不改；从现在起算主人确认过的记忆。' });
           await load(false);
         } catch (e) {
-          setNotice({ kind: 'error', text: `没核验成：${e.message || String(e)}` });
+          setNotice({ kind: 'error', text: `没标成：${e.message || String(e)}` });
           await load(false);
         } finally {
           setBusyRecord(null);
@@ -2196,9 +2218,8 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const records = useMemo(() => (data && Array.isArray(data.records) ? data.records : []), [data]);
-      const unverifiedCount = useMemo(() => records.filter((r) => r.trust !== 'user_confirmed').length, [records]);
-      const confirmedCount = records.length - unverifiedCount;
+      const notebook = summarizeNotebook(data);
+      const { records } = notebook;
       const categoryCounts = useMemo(() => {
         const counts = { all: records.length, about_owner: 0, work_experience: 0, project_decision: 0, recent_happenings: 0, uncategorized: 0 };
         for (const r of records) counts[normCat(r.category)] += 1;
@@ -2234,12 +2255,10 @@ window.__ModuleLoader__.load({
               h(Icon, { name: 'refresh', size: 14, className: refreshing ? 'pai-spin' : undefined }), refreshing ? '再试一次…' : '再试一次')));
       }
 
-      const counts = data.counts || { records: 0, pending: 0, agents: 0, trashed: 0 };
-      const pending = Array.isArray(data.pending) ? data.pending : [];
-      const trashed = Array.isArray(data.trashed) ? data.trashed : [];
+      const { pending, trashed, rememberedCount, awaitingConfirmationCount } = notebook;
       const tabs = [
-        { id: 'pending', label: '待你确认', count: counts.pending, icon: 'inbox' },
-        { id: 'records', label: '已记住', count: counts.records, icon: 'book' },
+        { id: 'pending', label: VIEW_LABELS.awaiting, count: awaitingConfirmationCount, icon: 'inbox' },
+        { id: 'records', label: VIEW_LABELS.remembered, count: rememberedCount, icon: 'book' },
         { id: 'data', label: '数据与导出', count: null, icon: 'shield' },
         { id: 'settings', label: '设置与开关', count: null, icon: 'sparkles' },
       ];
@@ -2255,15 +2274,15 @@ window.__ModuleLoader__.load({
         !notice && loadError ? h('div', { className: 'pai-notice pai-notice-error', role: 'alert' },
           h(Icon, { name: 'alert', size: 15 }), h('span', null, `刷新没成功：${loadError}`)) : null,
         h('section', { className: 'pai-stats', 'aria-label': '记忆库概览' },
-          h('div', { className: `pai-stat${counts.pending > 0 ? ' pai-stat-warm' : ''}` },
+          h('div', { className: `pai-stat${awaitingConfirmationCount > 0 ? ' pai-stat-warm' : ''}` },
             h('div', { className: 'pai-stat-icon pai-bg-amber' }, h(Icon, { name: 'inbox', size: 18 })),
-            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, counts.pending), h('div', { className: 'pai-stat-label' }, '待你确认'))),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, awaitingConfirmationCount), h('div', { className: 'pai-stat-label' }, VIEW_LABELS.awaiting))),
           h('div', { className: 'pai-stat' },
             h('div', { className: 'pai-stat-icon pai-bg-green' }, h(Icon, { name: 'checkCircle', size: 18 })),
-              h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, confirmedCount), h('div', { className: 'pai-stat-label' }, unverifiedCount ? `已确认 · 另有 ${unverifiedCount} 条待核验` : '已确认记忆'))),
+              h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, rememberedCount), h('div', { className: 'pai-stat-label' }, VIEW_LABELS.remembered))),
           h('div', { className: 'pai-stat' },
             h('div', { className: 'pai-stat-icon pai-bg-rose' }, h(Icon, { name: 'trash', size: 18 })),
-            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, trashed.length), h('div', { className: 'pai-stat-label' }, '回收站'))),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, notebook.trashedCount), h('div', { className: 'pai-stat-label' }, '回收站'))),
           h('div', { className: 'pai-stat' },
             h('div', { className: 'pai-stat-icon pai-bg-violet' }, h(Icon, { name: 'lock', size: 18 })),
             h('div', { style: { minWidth: 0 } }, h('div', { className: 'pai-stat-num' }, fmtBytes(data.files_bytes)), h('div', { className: 'pai-stat-label' }, '加密库占用')))),
@@ -2272,31 +2291,31 @@ window.__ModuleLoader__.load({
             ...tabs.map((t) => h('button', {
               key: t.id, type: 'button', role: 'tab', 'aria-selected': tab === t.id, className: `pai-tab${tab === t.id ? ' pai-tab-active' : ''}`,
               onClick: () => setTab(t.id),
-            }, h(Icon, { name: t.icon, size: 15 }), t.label, t.count !== null && t.id !== 'pending' ? h('span', { className: 'pai-tab-count' }, t.count) : (t.id === 'pending' && counts.pending > 0 ? h('span', { className: 'pai-tab-count pai-tab-amber' }, counts.pending) : null))),
+            }, h(Icon, { name: t.icon, size: 15 }), t.label, t.count !== null && t.id !== 'pending' ? h('span', { className: 'pai-tab-count' }, t.count) : (t.id === 'pending' && awaitingConfirmationCount > 0 ? h('span', { className: 'pai-tab-count pai-tab-amber' }, awaitingConfirmationCount) : null))),
           h('div', { className: 'pai-toolbar-actions' },
             h('button', { type: 'button', className: 'pai-btn pai-btn-primary pai-add-btn', onClick: () => { setSaveError(''); setEditor({ mode: 'add' }); }, title: '亲手记一条', 'aria-label': '记一条新记忆' },
               h(Icon, { name: 'plus', size: 14, strokeWidth: 2.2 }), '记一条'),
             h('button', { type: 'button', className: 'pai-refresh', onClick: () => load(false), disabled: refreshing || busyId !== null || busyRecord !== null, title: '重新读取记忆库', 'aria-label': '刷新记忆库' },
               h(Icon, { name: 'refresh', size: 14, className: refreshing ? 'pai-spin' : undefined }), h('span', null, refreshing ? '正在读…' : '刷新'))))),
-        tab === 'pending' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '待你确认' },
+        tab === 'pending' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': VIEW_LABELS.awaiting },
           pending.length === 0
             ? h('div', { className: 'pai-empty' },
               h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'inbox', size: 24 })),
               h('h3', { className: 'pai-empty-title' }, '现在没有等你拍板的提议'),
-              h('p', { className: 'pai-empty-desc' }, 'AI 想记一条新东西，或想改动、移除时，都会先放到这里；你同意之前，它不算已确认记忆。想自己写一条，也可以点右上角「记一条」。'))
+              h('p', { className: 'pai-empty-desc' }, 'AI 想改一条、删一条，或拿不准要不要写时，会先放到这里等你点头。想自己写一条，也可以点右上角「记一条」。'))
             : h(React.Fragment, null,
                 h('div', { className: 'pai-pane-intro' },
                   h('div', { className: 'pai-pane-intro-mark' }, h(Icon, { name: 'inbox', size: 18 })),
                   h('div', { className: 'pai-pane-intro-copy' },
                     h('div', { className: 'pai-pane-intro-title' }, `有 ${pending.length} 件事，等你点头`),
-                    h('div', { className: 'pai-pane-intro-desc' }, 'AI 负责提，决定权在你。同意后才会写进已确认记忆，先不要就原样留着。'))),
+                    h('div', { className: 'pai-pane-intro-desc' }, 'AI 负责提，决定权在你。同意后才会写进「已记住」，先不要就原样留着。'))),
                 h('div', { className: 'pai-pending-grid' },
                   ...pending.reduce((columns, item, i) => { columns[i % 2].push({ item, i }); return columns; }, [[], []]).map((column, ci) =>
                     h('div', { className: 'pai-pending-column', key: ci },
                       ...column.map(({ item, i }) => h(PendingCard, { key: item.id, item, index: i, busyId, busyDecision, onDecide })))))) ) : null,
         tab === 'records' ? h('div', { className: 'pai-pane', role: 'tabpanel', 'aria-label': '已记住' },
           h('div', { className: 'pai-list-head' },
-            h('div', { className: 'pai-list-summary' }, records.length ? `共 ${records.length} 条已记住：${confirmedCount} 条已确认${unverifiedCount ? `，${unverifiedCount} 条 AI 自记待你核验` : ''}${(query.trim() || catFilter !== 'all') ? `；当前筛出 ${filteredRecords.length} 条` : ''}` : '还没有记住任何东西'),
+            h('div', { className: 'pai-list-summary' }, records.length ? `共 ${records.length} 条已记住${(query.trim() || catFilter !== 'all') ? `；当前筛出 ${filteredRecords.length} 条` : ''}` : '还没有记住任何东西'),
             records.length ? h('label', { className: 'pai-search' },
               h(Icon, { name: 'search', size: 14 }),
               h('input', { type: 'search', value: query, onChange: (e) => setQuery(e.target.value), placeholder: '搜标题、内容、项目或标签', 'aria-label': '搜索已记住的记忆' })) : null),

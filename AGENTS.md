@@ -1,0 +1,102 @@
+# Personal AI 开发与发版速查
+
+给后续修改本仓库的 agent 和协作者。先读这份，再按任务看 `src/`，别每次从架构猜起。项目以当前源码、测试和 GitHub Release 为准。
+
+## 先守边界
+
+- 仓库：`D:\DSH\工作区\personal-ai-memory`，远端 `Mayse27/personal-ai-memory`，主分支 `main`。
+- 改已有文件、配置或正式记忆库前先备份。备份放 `backups/` 或 `target/` 的新目录，保留旧备份，删除前先问主人。正式库备份优先用 SQLite online backup API，别在插件运行时直接拷 `vault.db`。
+- 不打印、不提交 `.dsh-agent.token`、恢复密钥、GitHub token。凭据从本机本地存储读取，只在进程内使用。
+- 主人的正式库在 `%LOCALAPPDATA%\PersonalAI\vault`。修改插件源码、测试独立样本和给主人正式库写记录是三件事；只有主人明确说“记住 / 记一下”或明确要求改库时才动正式库。
+- 主人已验收的版本、`target/` 下旧构建和 `backups/` 都别清。发版要重建同版本时另开本地输出目录。
+
+## 代码地图
+
+| 位置 | 管什么 |
+| --- | --- |
+| `src/core.rs` | Rust 核心 `Vault`：加密记录、记忆可信层、提案、审计、搜索召回、上下文包。改写入契约先看这里。 |
+| `src/mcp.rs` | MCP `tool_defs()` 与 `call_tool()`。工具 schema、描述、初始化 instructions 和路由都在这里；增删工具后同步测试。 |
+| `src/main.rs` | CLI 入口：`init`、`add-agent`、`remember`、`remember-confirmed`、`propose`、`search`、`recall`、`verify`、`serve` 等。 |
+| `src/bin/personalai_notebook.rs` | Windows 原生小本本（`personalai-notebook.exe`）。 |
+| `packages/personalai-dsh/index.js` | DSH 插件后端、本地 agent 令牌供给、`MEMORY_SKILL_CONTENT` 技能说明、工具注册与 HTTP 设置接口。 |
+| `packages/personalai-dsh/client.js` | DSH 设置页 / 小本本界面。 |
+| `packages/personalai-dsh/bin/personalai-core.exe` | 插件打包携带的核心二进制，Git 跟踪。核心改动后必须重新构建并复制到这里，否则插件包还在带旧内核。 |
+| `installer/PersonalAISetup.cs` | Windows 一键安装包，读取内嵌 `core.gz`、`notebook.gz`、`personalai.ico`。版本号在源码里。 |
+| `docs/marketplace/personalai-dsh-entry.yml` | 插件目录条目，版本 / 包地址跟随 Release。 |
+| `docs/安装指南.md`、根 `README.md`、`README.en.md`、包内 `README.md`、`docs/DETAIL.md` | 写入契约、工具名或版本变化时逐个查旧口径，别只改代码注释。 |
+
+Rust 版本在根 `Cargo.toml` 与 `Cargo.lock`，插件版本在 `packages/personalai-dsh/package.json` 和 `package-lock.json`（若有），安装器版本在 `installer/PersonalAISetup.cs`。发版先 `grep` 核对这些位置，不能只看一个文件。
+
+## 当前工具契约（v1.0.1 重建版起）
+
+| 入口 | Core 调用 | 可信层 | 受理范围 |
+| --- | --- | --- | --- |
+| MCP `remember_memory` | `Vault::remember_confirmed` | `trust=user_confirmed`，`status=active`，`version=1`，立即检索/召回，无提案、无审批卡 | `about_owner`、`work_experience`、`project_decision`、`recent_happenings` |
+| MCP `remember_working_memory` | `Vault::remember` | `unverified` | 只收 `work_experience`、`project_decision`、`recent_happenings`，拒绝 `about_owner` |
+| CLI `remember-confirmed` | `Vault::remember_confirmed` | 同上 | stdin 传 `RecordInput` JSON，与 MCP 明确指令入口一致 |
+| CLI `remember` | `Vault::remember` | `unverified` | 自主工作笔记，旧脚本兼容入口 |
+
+两边都由 Core 强制 `sensitivity` 只能是 `work` / `personal`，还要通过代理 scope；`private` / `restricted`、`trust` / `version` / `status` / `proposed_by` 等治理字段不接受调用方伪造。修改、删除、遗忘仍走 `propose_memory_update` 等主人确认。MCP 描述与技能文案只允许在「本轮主人明确要求记住」时调用 `remember_memory`，不能因为聊天里出现主人信息就自行当作档案。改这张表时同步 `src/mcp.rs`、`src/main.rs`、`index.js` 的技能正文和上述文档。
+
+## 界面的计数与来源标记（v1.0.2 起）
+
+- 「待你确认」只数 `data.pending`（真正等待决定的提案）；「已记住」数 `data.records` 里的活跃记录，包括主人直接写入的和 AI 自记的。两者是不同集合，不能用 `records` 按 `trust` 相减得出待审数量。
+- 「AI 自记」只说明来源（`trust !== 'user_confirmed'`），不是待审批状态。它仍显示在「已记住」，详情里可「标为已确认」。「标为已确认」只改信任层，不改作者、正文或来源。
+- `packages/personalai-dsh/client.js` 里的 `summarizeNotebook(data)` 是界面计数和展示用数组的唯一入口；App、导出确认和回收站都从这里取值，别再各自读预计算的 `counts`。后端 `overview` 的 `counts.records / counts.pending` 仍保留自己的契约。
+- 改前端显示或统计后先跑 `node --test tests/personalai-dsh-ui-contract.test.mjs`：它加载真正的 `client.js` 渲染「已记住 / 待你确认 / 数据与导出」三个视图，故意塞给合成库错误的 `counts`，防止界面又拿预计算合计代替实际记录。再跑 `cargo test --lib --release overview -- --nocapture`，确认核心的活跃记录计数和待审提案计数没有混在一起。数据夹具里同时放「AI 自记、0 待审」和「真提案、2 待审」两类，不要只测全零待审。
+
+## 常用命令
+
+Cargo 不在默认 PATH。在 Git Bash 里：
+
+```bash
+cd "/d/DSH/工作区/personal-ai-memory"
+. /d/DSH/工作区/personal-ai/tools/env.sh
+cargo test --lib --release
+cargo build --release --bins
+node --check packages/personalai-dsh/index.js
+cp -f target/release/personalai.exe packages/personalai-dsh/bin/personalai-core.exe
+```
+
+- 只改文档不用重编。改了 Rust 核心就跑相关单元测试、构建两个 bin，并更新插件携带的 core。改了 `index.js` / `client.js` 至少 `node --check`，能用独立临时库做插件加载/接口 smoke 更稳。
+- `target/smoke-explicit-confirmed.mjs` 和 `target/v101-plugin-smoke.mjs` 是当前机器上的本地临时验收脚本（`target/` 被忽略，可能被清理）。前者用 exe + 临时 root 起独立库，验 MCP、令牌、确认层/未核验边界、CLI 搜索；后者加载插件 `index.js`，验 recovery/settings API、重启保留 token、跨源拒绝。可参考或重建，别拿它们指向正式库。真实写入验收用全新临时库，脚本里也别打印初始恢复密钥和令牌。
+- 本地已装 DSH 插件并不随仓库复制自动更新：发布包 ≠ 运行中进程。需要更新主人当前安装时先征得同意，备份后同步正确安装位置，再按 `plugin_manager` / 宿主支持的方式重载或让主人重启。
+
+## 打包与校验
+
+1. **插件 tarball**：在仓库根用绝对目标路径，避开 ops workdir / 相对路径混用：
+   ```bash
+   ( cd packages/personalai-dsh && npm pack --pack-destination "D:/DSH/工作区/personal-ai-memory/target/<发布目录>" )
+   ```
+   解包检查 `package/package.json` 版本，以及 `package/bin/personalai-core.exe` 的 SHA-256 与刚构建的核心相同。另复制 `personalai-dsh-<版本>.tgz` 为 `personalai-dsh.tgz` 作为发布资产名。
+2. **安装包载荷**：把 `target/release/personalai.exe` gzip 成 `<发布目录>/build/core.gz`，`personalai-notebook.exe` 成 `notebook.gz`。可设 gzip 文件名空、`mtime=0`、level 9。安装器只嵌 core、notebook、icon；别把 tray 当成安装包必需组件。
+3. **编译安装器**：用 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`，让 Python `subprocess.run(args_list)` 传独立参数，避免 Git Bash 路径转换。参考参数：
+   ```text
+   /nologo /target:winexe /optimize+ /platform:anycpu
+   /out:<发布目录>\PersonalAI-Setup-<版本>.exe
+   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll
+   /win32icon:<仓库>\assets\personalai.ico
+   /win32manifest:<仓库>\installer\app.manifest
+   /resource:<build>\core.gz,core.gz
+   /resource:<build>\notebook.gz,notebook.gz
+   /resource:<仓库>\assets\personalai.ico,personalai.ico
+   <仓库>\installer\PersonalAISetup.cs
+   ```
+4. **隔离安装验收**：新安装器用 `--silent --app-dir=<临时>\app --home-dir=<临时>\home --desktop-dir=<临时>\desktop --start-menu-dir=<临时>\start --no-clients --no-shortcuts` 跑在 `target/` 的全新 sandbox，检查退出码、`app/install-result.json` 的 `ok` 与 `version`，再把装出来的 `personalai-core.exe`、`personalai-notebook.exe` SHA-256 对回 `target/release`。不要装到主人正在用的 `%LOCALAPPDATA%\PersonalAI` 做测试。
+5. **清单与说明**：给 `personalai-dsh.tgz`、`PersonalAI-Setup-<版本>.exe` 生成对应 `.sha256` 和 `SHA256SUMS.txt`（SHA-256 小写、两空格、文件名）。同一目录写 `RELEASE_NOTES.md`。旧备份不覆写。
+
+## 发版与同版本重建
+
+- 先读状态和凭据检查点：`git status --short`、`git diff --stat`、`git fetch origin main --tags`、`git ls-remote origin main refs/tags/<tag>`。只 add 本次跟踪的源码/文档/二进制；`.bak-*`、临时 `CON`、`target/`、`backups/` 不入库。
+- 新版本：提交后正常 push main、创建 tag、建 Release。已有版本重建（仅主人授权时）：新提交 → push main → `git tag -fa <tag> -m <说明> <新提交>` → `git push --force-with-lease=refs/tags/<tag>:<远端旧tag对象> origin refs/tags/<tag>`，更新 `main` 本身不 force。
+- GitHub API 令牌在本机 `~/.git-credentials` 的 URL **password** 里，不在 username；URL 解码后作 `Authorization: Bearer <token>`，绝不回显。GitHub Release 资产五件套：两个主文件、两个单独 `.sha256`、`SHA256SUMS.txt`。
+- 更新已有 Release：`PATCH /repos/Mayse27/personal-ai-memory/releases/{id}` 更新 body；逐个 `DELETE .../releases/assets/{asset_id}` 旧资产，再向 `upload_url` 的模板（去掉 `{?name,label}`）`?name=<URL 编码文件名>` POST 新文件。上传前确认本地新产物已过校验；上传后以 API `digest`、`size` 核对，并实际 GET 公开 `browser_download_url` 重新算哈希。不要重复 POST 已成功的上传，也别在发布中途因打印字段失败就重跑整段删除上传脚本。
+- Release API JSON 用 `draft`、`prerelease`、`uploaded`、`digest` 等字段判断，不要假设有 `state`。历史资产名和 Release ID 随版本变，以 API 返回为准。
+- **插件市场与 GitHub 同步**：每次 GitHub 稳定发版都要核对 awesome-dsh-plugin 的收录条目，不能只发 GitHub Release。市场安装地址固定用 `https://github.com/Mayse27/personal-ai-memory/releases/latest/download/personalai-dsh.tgz`，版本无关的 `personalai-dsh.tgz` 资产必须随每个稳定 Release 上传，且不要标成 prerelease。`docs/marketplace/personalai-dsh-entry.yml` 与 awesome 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源；若线上条目仍钉住旧 tag，就提 PR 改到上述 latest 地址并跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上目录和下载包版本。
+- v1.0.1 重建版：提交 `0326bc2`，同版本 Release `504850208`，旧产物备份 `target/release-v101-final`，新产物 `target/release-v101-explicit-confirmed`。这些是历史记录，不是每次发版都复用的固定值。
+
+## 给本机正式库写一条已确认工作笔记
+
+主人明确说“记一下”时，在确认是给正式库后：先用 SQLite online backup 备份 `%LOCALAPPDATA%\PersonalAI\vault\vault.db` 到 `%LOCALAPPDATA%\PersonalAI\backups\pre-<用途>-<时间>\vault.db` 并做 `PRAGMA integrity_check`，再以仓库最新版 `personalai.exe remember-confirmed <vault>` 从本机 `.dsh-agent.token` 读令牌交给子进程，记录 JSON 只从 stdin 传，不让令牌 / 正文进日志或命令行输出。写完用 `search <vault> --token ... <关键词>`、`verify <vault>` 核对 `trust=user_confirmed`、`version=1`、没有新提案。旧插件进程仍可能内置旧 `remember_memory` 语义，不能只看工具描述就认定它已是新版；必要时直接调用已验证的新核心 CLI。
+
+要记的是可复用事实或约定，不是一次性流水账。项目专属实现细节留在这份文档；Personal AI 里只放简短索引与关键契约，别把整篇笔记抄进记忆库。
