@@ -98,7 +98,7 @@ cp -f target/release/personalai.exe packages/personalai-dsh/bin/personalai-core.
 - GitHub API 令牌在本机 `~/.git-credentials` 的 URL **password** 里，不在 username；URL 解码后作 `Authorization: Bearer <token>`，绝不回显。GitHub Release 资产五件套：两个主文件、两个单独 `.sha256`、`SHA256SUMS.txt`。
 - 新 Release 上传前确认本地新产物已过校验；向 `upload_url` 的模板（去掉 `{?name,label}`）`?name=<URL 编码文件名>` POST。上传后以 API `digest`、`size` 核对，并实际 GET 公开 `browser_download_url` 重新算哈希。不要重复 POST 已成功的上传；遇到中途失败先查远端已有资产，只补缺失的文件，绝不删除或覆盖已上传的资产。
 - Release API JSON 用 `draft`、`prerelease`、`uploaded`、`digest` 等字段判断，不要假设有 `state`。历史资产名和 Release ID 随版本变，以 API 返回为准。
-- **插件市场与 GitHub 同步**：市场的 `tarball` 必须钉到该版本不可变的 `https://github.com/Mayse27/personal-ai-memory/releases/download/v<版本>/personalai-dsh.tgz`，不得写 `/releases/latest/`；当前固定 `v1.0.2`。版本无关的 `personalai-dsh.tgz` 只留作历史兼容，不再作为市场或已安装依赖的地址。每次 GitHub 稳定发版都要把 `docs/marketplace/personalai-dsh-entry.yml` 改到新版本 URL，并与 awesome-dsh-plugin 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源，提 PR 跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上条目是具体版本 URL、下载包版本与 SHA-256 和该版本 Release 一致。
+- **插件市场与 GitHub 同步**：市场的 `tarball` 必须钉到该版本不可变的 `https://github.com/Mayse27/personal-ai-memory/releases/download/v<版本>/personalai-dsh.tgz`，不得写 `/releases/latest/`；当前固定 `v1.0.2`。版本无关的 `personalai-dsh.tgz` 只留作历史兼容，不再作为市场或已安装依赖的地址。每次 GitHub 稳定发版都要把 `docs/marketplace/personalai-dsh-entry.yml` 改到新版本 URL，并与 awesome-dsh-plugin 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源，提 PR 跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上条目是具体版本 URL、下载包版本与 SHA-256 和该版本 Release 一致。改条目或升级版本后运行 `node --test tests/marketplace-entry-contract.test.mjs`，确保 `tarball` 是不可变版本 URL 且与插件版本一致。
 - v1.0.1 重建版和 v1.0.2 的同版本重传都是历史记录，只用于追溯，不照着再做。
 
 ## 给本机正式库写一条已确认工作笔记
