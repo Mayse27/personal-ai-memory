@@ -210,7 +210,7 @@ See the [plugin README](packages/personalai-dsh/README.md) for configuration and
 
 **Useful next steps**
 
-- Update the DSH plugin marketplace entry to v1.0.1 (tarball and description sync).
+- Follow the DSH marketplace entry update to the version-independent `releases/latest/download/personalai-dsh.tgz` URL (subject to upstream review and merge); on every stable release, verify the live catalog and downloaded package instead of updating GitHub Releases alone.
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and whole-vault rollback; incremental plaintext Markdown import is supported.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.
