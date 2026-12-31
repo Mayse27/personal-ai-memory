@@ -1509,13 +1509,16 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'pai-record-title' }, record.title),
             h(CatBadge, { value: record.category }),
             h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label),
-            aiRecorded ? h('span', { className: 'pai-badge pai-badge-amber', title: '这条由 AI 直接写入，作者是 AI；已经是可检索的记忆。' }, VIEW_LABELS.aiRecorded) : null),
+            aiRecorded ? h('span', { className: 'pai-badge pai-badge-amber', title: '这条由 AI 直接写入，作者是 AI；已经是可检索的记忆。' }, VIEW_LABELS.aiRecorded) : null,
+            record.stale ? h('span', { className: 'pai-badge pai-badge-amber', title: '「最近的事」超过约 30 天：仍可查，但自动召回会提示可能已过期，沿用前先核实。' }, '可能已过期') : null,
+            record.superseded_by ? h('span', { className: 'pai-badge pai-badge-amber', title: '已有更新的记录取代了这条；旧条不再进入自动召回或搜索当前结果。' }, '已被新结论取代') : null),
           h('div', { className: 'pai-record-actions' },
             aiRecorded ? h('button', { type: 'button', className: 'pai-verify-btn', title: '把这条标为主人确认过的记忆，不改标题、正文或作者', 'aria-label': `标为已确认 ${record.title}`, disabled: !!busy, onClick: () => onConfirm(record) },
               busy ? h(Icon, { name: 'refresh', size: 13, className: 'pai-spin' }) : h(Icon, { name: 'checkCircle', size: 13 }),
               busy ? '标记中…' : '标为已确认') : null,
             h('button', { type: 'button', className: 'pai-icon-btn', title: '编辑这条', 'aria-label': `编辑 ${record.title}`, onClick: () => onEdit(record) }, h(Icon, { name: 'edit', size: 14 })),
             h('button', { type: 'button', className: 'pai-icon-btn pai-icon-rose', title: '移入回收站', 'aria-label': `移入回收站 ${record.title}`, onClick: () => onTrash(record) }, h(Icon, { name: 'trash', size: 14 })))),
+        record.summary && String(record.summary).trim() && String(record.summary).trim() !== body.trim() ? h('p', { style: { margin: '6px 0 0', fontSize: '12.4px', lineHeight: 1.7, color: 'var(--pai-text2)' } }, h('strong', { style: { fontWeight: 650 } }, '召回摘要：'), record.summary) : null,
         h('p', { className: `pai-record-body${expanded ? ' pai-open' : ''}` }, body),
         h('div', { className: 'pai-record-foot' },
           h(MetaChips, { project: record.project, tags: record.tags }),
@@ -1758,6 +1761,171 @@ window.__ModuleLoader__.load({
         className: `pai-switch${checked ? ' pai-switch-on' : ''}`, disabled,
         onClick: () => onChange(!checked),
       }, h('span', { className: 'pai-switch-knob' }));
+    }
+
+    function CleanupSuggestionsPanel({ records, onEditRecord, onGoPending }) {
+      const [state, setState] = useState(null);
+      const [error, setError] = useState('');
+      const [scanning, setScanning] = useState(false);
+      const [sending, setSending] = useState(false);
+      const [picked, setPicked] = useState(() => new Set());
+      const [receipt, setReceipt] = useState(null);
+      const byId = useMemo(() => new Map((records || []).map((r) => [r.id, r])), [records]);
+      async function scan() {
+        setScanning(true);
+        try { const next = await api('/cleanup-scan'); setState(next); setError(''); setPicked(new Set()); }
+        catch (e) { setError(e.message || String(e)); }
+        finally { setScanning(false); }
+      }
+      function toggle(id) {
+        setPicked((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+      }
+      async function sendProposals() {
+        if (!picked.size || sending) return;
+        setSending(true); setError(''); setReceipt(null);
+        try {
+          const result = await api('/cleanup-propose', { method: 'POST', body: { ids: Array.from(picked) } });
+          setReceipt(result);
+          setPicked(new Set());
+          const next = await api('/cleanup-scan');
+          setState(next);
+        } catch (e) { setError(e.message || String(e)); }
+        finally { setSending(false); }
+      }
+      const kindLabel = { duplicate: '重复条目', stale_recent: '过期近况', long: '正文偏长' };
+      const head = h('div', { className: 'pai-panel-head' },
+        h('div', { className: 'pai-panel-icon pai-bg-amber' }, h(Icon, { name: 'trash', size: 18 })),
+        h('div', null,
+          h('h2', { className: 'pai-panel-title' }, '低频整理 · 攒着一起清'),
+          h('p', { className: 'pai-panel-desc' }, '不会自动删、自动改，也不会在后台定时扫。你点了才查这一次：找出重复条目、过期「最近的事」和偏长正文；可以送进「待你确认」的只是把建议移到回收站的提案，逐条点头后才生效，移走的还能恢复。')));
+      const suggestions = state && Array.isArray(state.suggestions) ? state.suggestions : [];
+      const forgetable = suggestions.filter((x) => x.action === 'forget');
+      return h('section', { className: 'pai-panel', 'aria-label': '低频整理建议', style: { marginTop: 14 } }, head,
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
+          h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: scanning || sending, onClick: scan }, scanning ? '正在翻…' : state ? '再扫一次' : '扫一遍小本本'),
+          state ? h('span', { className: 'pai-panel-desc', style: { margin: 0 } }, `上次扫描 ${fmtTime(state.generated_at)} · 重复 ${state.counts?.duplicate || 0} · 过期近况 ${state.counts?.stale_recent || 0} · 偏长 ${state.counts?.long || 0}`) : null),
+        error ? h('div', { className: 'pai-setting-error', role: 'alert', style: { marginTop: 8 } }, error) : null,
+        receipt ? h('div', { className: 'pai-notice pai-notice-success', role: 'status', style: { marginTop: 10 } },
+          h('div', null,
+            h('div', null, `已送出 ${receipt.proposed?.length || 0} 条整理提案到「待你确认」${receipt.skipped?.length ? `，${receipt.skipped.length} 条没送成` : ''}。点头之前，记忆一条都没动。`),
+            receipt.skipped?.length ? h('div', { style: { marginTop: 4, fontSize: '12px' } }, receipt.skipped.map((x) => `${x.title}：${x.error}`).join('；')) : null,
+            receipt.proposed?.length ? h('button', { type: 'button', className: 'pai-btn pai-btn-primary pai-btn-small', style: { marginTop: 8 }, onClick: onGoPending }, '去待你确认看看') : null)) : null,
+        state && !suggestions.length ? h('div', { className: 'pai-panel-desc', style: { marginTop: 10 } }, '这次没发现需要整理的地方，干干净净的。') : null,
+        suggestions.length ? h('div', { style: { marginTop: 8 } }, ...suggestions.map((x) => {
+          const rec = byId.get(x.record_id);
+          const canSend = x.action === 'forget';
+          return h('div', { key: `${x.kind}:${x.record_id}`, style: { display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 0', borderTop: '1px solid rgba(100, 86, 188, .11)' } },
+            canSend ? h('input', { type: 'checkbox', checked: picked.has(x.record_id), disabled: sending, onChange: () => toggle(x.record_id), 'aria-label': `选中 ${x.title}`, style: { marginTop: 4 } }) : h('span', { style: { width: 13, flex: '0 0 13px' } }),
+            h('div', { style: { minWidth: 0, flex: '1 1 200px' } },
+              h('div', { style: { fontSize: '13px', fontWeight: 650, lineHeight: 1.55 } }, h('span', { className: 'pai-badge pai-badge-amber', style: { marginRight: 6 } }, kindLabel[x.kind] || x.kind), x.title),
+              h('div', { className: 'pai-panel-desc', style: { marginTop: 3 } }, x.reason)),
+            x.action === 'edit' && rec ? h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: sending, onClick: () => onEditRecord(rec) }, '去编辑') : null);
+        }),
+          forgetable.length ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
+            h('button', { type: 'button', className: 'pai-btn pai-btn-primary pai-btn-small', disabled: !picked.size || sending, onClick: sendProposals }, sending ? '正在送…' : `把选中的 ${picked.size} 条送进「待你确认」`),
+            h('span', { className: 'pai-panel-desc', style: { margin: 0 } }, '只会新建待确认的提案，不会直接移走任何一条。')) : null) : null);
+    }
+
+    function RecallStatusPanel({ records, onEditRecord, onForgetRecord }) {
+      const [state, setState] = useState(null);
+      const [error, setError] = useState('');
+      const [busyId, setBusyId] = useState('');
+      const loadStatus = useCallback(async (silent = false) => {
+        try {
+          const next = await api('/recall-status');
+          setState(next);
+          setError('');
+        } catch (e) {
+          if (!silent) setError(e.message || String(e));
+        }
+      }, []);
+      useEffect(() => {
+        let alive = true;
+        const tick = async (silent) => {
+          try {
+            const next = await api('/recall-status');
+            if (alive) { setState(next); setError(''); }
+          } catch (e) { if (alive && !silent) setError(e.message || String(e)); }
+        };
+        tick(false);
+        const timer = setInterval(() => tick(true), 5000);
+        return () => { alive = false; clearInterval(timer); };
+      }, []);
+      const byId = useMemo(() => new Map((records || []).map((r) => [r.id, r])), [records]);
+      async function feedback(id, action, title) {
+        if (busyId) return;
+        setBusyId(id);
+        try {
+          await api('/recall-feedback', { method: 'POST', body: { id, title, action } });
+          await loadStatus(true);
+        } catch (e) { setError(e.message || String(e)); }
+        finally { setBusyId(''); }
+      }
+      const last = state && state.last ? state.last : null;
+      const history = state && Array.isArray(state.history) ? state.history : [];
+      const muted = state && Array.isArray(state.feedback) ? state.feedback : [];
+      const mutedSet = new Set(muted.map((x) => x.id));
+      const labelFor = (e) => {
+        if (!e) return '';
+        if (!e.ok) return `查询失败：${e.error || '未知错误'}`;
+        if (e.skipped) return '这轮不需要查库（寒暄或没有实质内容），没有注入。';
+        if (!e.injected_items && e.muted_count) return '相关条目都被你标成少提了，这轮没有注入。';
+        if (!e.injected_items) return `没有真正相关的记忆，没有注入（${e.decision || e.engine || '无匹配'}）。`;
+        return `注入 ${e.injected_items} 条 · ${e.used_chars ?? 0} 字 · 约 ${e.estimated_tokens ?? '?'} tokens`;
+      };
+      const shell = (children) => h('div', { className: 'pai-pane', style: { marginTop: 14 } }, children);
+      const panelHead = h('div', { className: 'pai-panel-head' },
+        h('div', { className: 'pai-panel-icon pai-bg-blue' }, h(Icon, { name: 'sparkles', size: 18 })),
+        h('div', null,
+          h('h2', { className: 'pai-panel-title' }, '召回透明 · 最近注入'),
+          h('p', { className: 'pai-panel-desc' }, '看看小本本这一轮有没有被查、带进了哪几条、大约占多少 token。平时只记标题、编号、日期和计数；查询原文、密钥和记忆正文不写进这份日志。')));
+      if (!state && !error) return shell(h('section', { className: 'pai-panel', 'aria-label': '召回透明' }, panelHead, h('div', { className: 'pai-panel-desc', style: { marginTop: 10 } }, '正在读取召回记录…')));
+      if (!state) return shell(h('section', { className: 'pai-panel', 'aria-label': '召回透明' }, panelHead,
+        h('div', { className: 'pai-setting-error', style: { marginTop: 10 } }, error || '召回状态暂时读不到。'),
+        h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', onClick: () => loadStatus(false) }, '再读一次')));
+      const itemRow = (item, transient) => {
+        const rec = byId.get(item.id);
+        const isMuted = mutedSet.has(item.id);
+        const cat = CATS[item.category] ? CATS[item.category].label : (item.category || '未分类');
+        const title = (rec && rec.title) || item.title || item.id;
+        return h('div', { key: item.id, style: { padding: '11px 0', borderTop: '1px solid rgba(100, 86, 188, .11)' } },
+          h('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
+            h('div', { style: { minWidth: 0, flex: '1 1 240px' } },
+              h('div', { style: { fontWeight: 650, fontSize: '13px', lineHeight: 1.55 } }, title, item.stale ? h('span', { className: 'pai-badge pai-badge-amber', style: { marginLeft: 6 } }, '可能已过期') : null),
+              h('div', { style: { fontSize: '11.8px', color: 'var(--pai-text2)', marginTop: 3, lineHeight: 1.6 } },
+                `${cat} · 记录于 ${item.recorded_at ? fmtTime(item.recorded_at) : '未知时间'}${Number.isFinite(item.age_days) ? `（${item.age_days} 天前）` : ''} · v${item.version || 1}`,
+                item.trust === 'user_confirmed' ? ' · 主人确认' : ' · AI 自记',
+                Number.isFinite(item.score) ? ` · 相关度 ${Math.round(item.score * 100)}%` : '',
+                item.score === null || item.score === undefined ? '' : '') ),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+              transient ? h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: !!busyId || isMuted, onClick: () => feedback(item.id, 'mute', item.title) }, busyId === item.id ? '记下…' : isMuted ? '已标少提' : '不相关，以后少提') : null,
+              rec ? h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: !!busyId, onClick: () => onEditRecord(rec) }, h(Icon, { name: 'edit', size: 12 }), '编辑') : null,
+              rec ? h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: !!busyId, onClick: () => onForgetRecord(rec) }, h(Icon, { name: 'trash', size: 12 }), '移到回收站') : null)),
+          transient && item.excerpt ? h('p', { style: { margin: '7px 0 0', fontSize: '12.2px', lineHeight: 1.7, color: 'var(--pai-text2)', whiteSpace: 'pre-wrap' } }, item.excerpt) : null);
+      };
+      return shell(
+        h('section', { className: 'pai-panel', 'aria-label': '召回透明与注入记录' }, panelHead,
+          h('div', { className: 'pai-setting-row' },
+            h('div', { className: 'pai-setting-copy' },
+              h('div', { className: 'pai-setting-title' }, state.enabled ? `自动召回已开启 · 每轮预算上限 ${state.budget_chars} 字` : '自动召回未开启'),
+              h('div', { className: 'pai-setting-desc' }, `本次启动已调用 ${state.calls || 0} 次，失败 ${state.failures || 0} 次。只在与眼下话题真正相关时自动取出最多 ${last?.max_items ?? 4} 条；不相关、寒暄或低信号就空着，不占上下文。`))),
+          error ? h('div', { className: 'pai-setting-error', role: 'alert', style: { marginBottom: 8 } }, error) : null,
+          h('div', { style: { marginTop: 4 } },
+            h('div', { style: { fontSize: '12.4px', fontWeight: 650, color: 'var(--pai-text)' } }, '最近一次'),
+            !last ? h('div', { className: 'pai-panel-desc', style: { marginTop: 6 } }, '从插件启动到现在还没有触发过自动召回。发一条消息后再回来看。') : h(React.Fragment, null,
+              h('div', { className: 'pai-panel-desc', style: { marginTop: 4 } }, `${fmtTime(last.at)} · ${labelFor(last)}`),
+              last.ok && Array.isArray(last.items) && last.items.length ? h('div', { style: { marginTop: 6 } }, ...last.items.map((item) => itemRow(item, true))) : null,
+              last.ok && last.muted_count ? h('div', { className: 'pai-panel-desc', style: { marginTop: 4 } }, `其中 ${last.muted_count} 条按你的反馈跳过了。`) : null)),
+          muted.length ? h('div', { style: { marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(100, 86, 188, .11)' } },
+            h('div', { style: { fontSize: '12.4px', fontWeight: 650 } }, `标了「以后少提」的记忆 · ${muted.length} 条`),
+            h('div', { className: 'pai-panel-desc', style: { marginTop: 3 } }, '只是不再自动塞进对话，记忆本身没动，手动搜还是能查到。'),
+            ...muted.map((x) => h('div', { key: x.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '7px 0' } },
+              h('span', { style: { fontSize: '12.4px', lineHeight: 1.55 } }, x.title || x.id),
+              h('button', { type: 'button', className: 'pai-btn pai-btn-ghost pai-btn-small', disabled: !!busyId, onClick: () => feedback(x.id, 'restore', x.title) }, '恢复自动召回')))) : null,
+          history.length ? h('details', { style: { marginTop: 12 } },
+            h('summary', { style: { cursor: 'pointer', fontSize: '12.4px', fontWeight: 650, color: 'var(--pai-text2)' } }, `最近 ${history.length} 次召回记录（重启后仍保留，不含正文）`),
+            ...history.slice(0, 12).map((e, i) => h('div', { key: `${e.at || ''}-${i}`, style: { fontSize: '12px', lineHeight: 1.65, padding: '6px 0', color: 'var(--pai-text2)', borderBottom: '1px solid rgba(100, 86, 188, .08)' } },
+              `${fmtTime(e.at)} · ${labelFor(e)}${e.ok && Array.isArray(e.items) && e.items.length ? ` · ${e.items.map((x) => x.title).join('；')}` : ''}`))) : null));
     }
 
     function SettingsPanel({ data, loading, busy, error, onToggle, onDownload, onRefresh }) {
@@ -2345,8 +2513,15 @@ window.__ModuleLoader__.load({
           importBusy, importPlan, importResult, importError, importInputRef, onImportPick, onImportCommit, onImportReset,
           onRestore: (r) => recordAction('restore', r, `「${r.title}」已经恢复到已记住里了。`),
           onPurgeRequest: (r) => setPurgeTarget(r), busyRecord }) : null,
-        tab === 'settings' ? h(SettingsPanel, { data: settingsData, loading: settingsLoading, busy: settingsBusy, error: settingsError,
-          onToggle: onToggleSetting, onDownload: onDownloadModel, onRefresh: () => loadSettings(false) }) : null,
+        tab === 'settings' ? h(React.Fragment, null,
+          h(SettingsPanel, { data: settingsData, loading: settingsLoading, busy: settingsBusy, error: settingsError,
+            onToggle: onToggleSetting, onDownload: onDownloadModel, onRefresh: () => loadSettings(false) }),
+          h(RecallStatusPanel, { records: notebook.records,
+            onEditRecord: (r) => { setSaveError(''); setEditor({ mode: 'edit', record: r }); },
+            onForgetRecord: (r) => recordAction('trash', r, `「${r.title}」已经移入回收站，不再参与召回或搜索；需要时还能从回收站恢复。`) }),
+          h(CleanupSuggestionsPanel, { records: notebook.records,
+            onEditRecord: (r) => { setSaveError(''); setEditor({ mode: 'edit', record: r }); },
+            onGoPending: () => setTab('pending') })) : null,
         editor ? h(EditorModal, {
           key: editor.mode === 'edit' ? `edit-${editor.record.id}-${editor.record.version}` : 'add',
           mode: editor.mode, initial: editor.mode === 'edit' ? editor.record : null,

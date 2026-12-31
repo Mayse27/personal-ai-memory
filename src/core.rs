@@ -26,6 +26,57 @@ fn e<T>(r: rusqlite::Result<T>) -> Result<T, String> { r.map_err(|x| x.to_string
 fn new_id(prefix: &str) -> String { format!("{prefix}_{}", hex::encode(crypto::random_bytes(12))) }
 fn valid_category(s: &str) -> bool { CATEGORY_VALUES.contains(&s) }
 fn is_retired_role_category(s: &str) -> bool { s == RETIRED_ROLE_CATEGORY }
+/// Dated logs stay searchable forever but older entries are marked as possibly stale.
+const RECENT_STALE_DAYS: i64 = 30;
+const RECALL_SUMMARY_CHARS: usize = 280;
+const RECALL_FULL_CHARS: usize = 360;
+const UNDO_WINDOW_SECS: f64 = 600.0;
+
+fn parse_epoch(ts: &str) -> Option<f64> { ts.trim().parse::<f64>().ok().filter(|v| v.is_finite()) }
+fn now_secs() -> f64 { parse_epoch(&now()).unwrap_or(0.0) }
+
+/// Sentence-aware abstract stored separately so recall does not cut mid-sentence.
+pub fn derive_summary(body: &str, max_chars: usize) -> String {
+    let clean = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars: Vec<char> = clean.chars().collect();
+    if chars.len() <= max_chars { return clean; }
+    let window: String = chars.iter().take(max_chars).collect();
+    let boundary = window.char_indices()
+        .filter(|(_, c)| matches!(c, '。' | '！' | '？' | '；' | '.' | '!' | '?' | '\n'))
+        .map(|(i, c)| i + c.len_utf8())
+        .filter(|&b| window[..b].chars().count() >= max_chars / 2)
+        .max();
+    if let Some(cut) = boundary { return window[..cut].trim_end_matches([' ', '，', ',']).to_string(); }
+    // No usable sentence boundary: keep the cut honest with a visible ellipsis.
+    format!("{}…", window.trim_end_matches([' ', '，', ',']))
+}
+
+/// Epoch seconds -> local calendar date in the owner's UTC+8 timezone.
+fn local_date(ts: &str) -> String {
+    let Some(secs) = parse_epoch(ts) else { return "未知日期".into(); };
+    let days = ((secs + 8.0 * 3600.0) / 86400.0).floor() as i64;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+fn age_days(ts: &str) -> i64 {
+    let Some(t) = parse_epoch(ts) else { return 0; };
+    ((now_secs() - t) / 86400.0).floor().max(0.0) as i64
+}
+fn is_stale_at(d: &MemoryRecord, now_s: f64) -> bool {
+    if let Some(exp) = d.expires_at.as_deref().and_then(parse_epoch) {
+        return now_s > exp;
+    }
+    d.category == "recent_happenings" && parse_epoch(&d.updated_at).map(|t| now_s - t > RECENT_STALE_DAYS as f64 * 86400.0).unwrap_or(false)
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryRecord {
@@ -48,6 +99,15 @@ pub struct MemoryRecord {
     pub category: String,
     #[serde(default)]
     pub deleted_at: Option<String>,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub superseded_by: Option<String>,
+    /// Ids of earlier memories this record replaces; replaced ids are not auto-recalled.
+    #[serde(default)]
+    pub supersedes: Vec<String>,
 }
 fn default_category() -> String { "uncategorized".to_string() }
 
@@ -68,6 +128,10 @@ pub struct ProposalStored {
     pub tags: Vec<String>,
     #[serde(default)]
     pub category: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub supersedes: Vec<String>,
 }
 
 /// Tool input shape. deny_unknown_fields is what rejects trust/proposed_by/agent_id/etc.
@@ -84,6 +148,8 @@ pub struct ProposalIn {
     #[serde(default)] pub base_version: Option<u64>,
     #[serde(default)] pub reason: Option<String>,
     #[serde(default)] pub category: Option<String>,
+    #[serde(default)] pub summary: Option<String>,
+    #[serde(default)] pub supersedes: Option<Vec<String>>,
 }
 
 /// Owner-authored input for direct creation / editing. Unlike ProposalIn this is
@@ -98,6 +164,8 @@ pub struct RecordInput {
     #[serde(default)] pub project: String,
     #[serde(default)] pub tags: Vec<String>,
     #[serde(default = "default_sensitivity")] pub sensitivity: String,
+    #[serde(default)] pub summary: String,
+    #[serde(default)] pub supersedes: Vec<String>,
 }
 fn default_sensitivity() -> String { "personal".to_string() }
 
@@ -128,6 +196,12 @@ pub struct SearchHit {
     /// when that index actually contributed this hit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub semantic_score: Option<f32>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    pub recorded_at: String,
+    pub updated_at: String,
+    pub age_days: i64,
+    pub stale: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -153,6 +227,14 @@ pub struct RecallItem {
     pub version: u64,
     pub chars: usize,
     pub truncated: bool,
+    pub recorded_at: String,
+    pub age_days: i64,
+    pub stale: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
+    /// How much of the stored memory was actually placed in the envelope.
+    #[serde(default)]
+    pub excerpt: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -168,6 +250,9 @@ pub struct RecallResult {
     pub engine: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Machine-readable inclusion report for the owner panel. Not injected into the prompt.
+    #[serde(default)]
+    pub diagnostics: serde_json::Value,
     pub items: Vec<RecallItem>,
     /// Ready-to-inject relevant memories; empty when nothing genuinely matched.
     /// Contains only memories readable by this agent.
@@ -477,6 +562,9 @@ impl Vault {
             recorded_at: ts.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
+            summary: derive_summary(&x.summary, RECALL_SUMMARY_CHARS),
+            expires_at: None, superseded_by: None,
+            supersedes: x.supersedes.clone(),
         };
         let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
         let blob = self.seal_blob(&id, 1, "record", &plain)?;
@@ -525,6 +613,8 @@ impl Vault {
             body: input.body.clone().unwrap_or_default(), project: input.project.clone().unwrap_or_default(),
             tags: input.tags.clone().unwrap_or_default(),
             category: input.category.clone().unwrap_or_default(),
+            summary: input.summary.clone().unwrap_or_default(),
+            supersedes: input.supersedes.clone().unwrap_or_default(),
         };
         // Keep input validation strict and governance fields Core-owned.
         if out.reason.chars().count() > 500 { return Err("reason too long".into()); }
@@ -573,6 +663,20 @@ impl Vault {
                 out.category.clear();
             }
             _ => unreachable!(),
+        }
+        if kind == "forget" {
+            out.summary.clear();
+            out.supersedes.clear();
+        } else {
+            out.summary = if out.summary.trim().is_empty() { derive_summary(&out.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&out.summary, RECALL_SUMMARY_CHARS) };
+            out.supersedes.retain(|s| !s.trim().is_empty() && s.len() <= 80);
+            out.supersedes.dedup();
+            if out.supersedes.len() > 16 { return Err("too many supersedes ids".into()); }
+            for sid in &out.supersedes {
+                if Some(sid.as_str()) == out.target_id.as_deref() { return Err("a record cannot supersede itself".into()); }
+                let old = self.load_active(sid).map_err(|_| format!("supersedes target not found: {sid}"))?;
+                if !Self::can_read(agent, &old.sensitivity) { return Err("not allowed to read supersedes target".into()); }
+            }
         }
         let plain = serde_json::to_vec(&out).map_err(|x| x.to_string())?;
         let blob = self.seal_blob(&id, 1, "proposal", &plain)?;
@@ -658,7 +762,7 @@ impl Vault {
                     if !valid_category(&p.category) { return Err(format!("category must be {CATEGORY_LIST}; legacy role-card proposals cannot be approved")); }
                     let sens = p.sensitivity.clone().unwrap_or("personal".into());
                     let category = p.category.clone();
-                    let rec = MemoryRecord { id: new_id("rec"), version: 1, sensitivity: sens, status: "active".into(), trust: "user_confirmed".into(), proposed_by: p.agent_id.clone(), recorded_at: ts.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None };
+                    let rec = MemoryRecord { id: new_id("rec"), version: 1, sensitivity: sens, status: "active".into(), trust: "user_confirmed".into(), proposed_by: p.agent_id.clone(), recorded_at: ts.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: None, superseded_by: None, supersedes: p.supersedes.clone() };
                     let plain = serde_json::to_vec(&rec).map_err(|x| x.to_string())?;
                     let blob = self.seal_blob(&rec.id, 1, "record", &plain)?;
                     e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload) VALUES(?1,1,?2,'active',?3,?4)", params![rec.id, rec.sensitivity, ts, blob]))?;
@@ -681,7 +785,7 @@ impl Vault {
                     } else {
                         return Err(format!("category must be {CATEGORY_LIST}"));
                     };
-                    let rec = MemoryRecord { id: tid.clone(), version: cur.version + 1, sensitivity: SENS_ORDER[newr].into(), status: "active".into(), trust: "user_confirmed".into(), proposed_by: p.agent_id.clone(), recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None };
+                    let rec = MemoryRecord { id: tid.clone(), version: cur.version + 1, sensitivity: SENS_ORDER[newr].into(), status: "active".into(), trust: "user_confirmed".into(), proposed_by: p.agent_id.clone(), recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: cur.expires_at.clone(), superseded_by: cur.superseded_by.clone(), supersedes: if p.supersedes.is_empty() { cur.supersedes.clone() } else { p.supersedes.clone() } };
                     let plain = serde_json::to_vec(&rec).map_err(|x| x.to_string())?;
                     let blob = self.seal_blob(&rec.id, rec.version, "record", &plain)?;
                     e(self.conn.execute("UPDATE records SET version=?1, sensitivity=?2, updated_at=?3, payload=?4 WHERE id=?5 AND version=?6", params![rec.version as i64, rec.sensitivity, ts, blob, tid, cur.version as i64]))?;
@@ -747,9 +851,17 @@ impl Vault {
             if !tags.contains(&t) { tags.push(t); }
         }
         if tags.len() > 32 { return Err("too many tags".into()); }
+        let summary = if input.summary.trim().is_empty() { derive_summary(&body, RECALL_SUMMARY_CHARS) } else { derive_summary(&input.summary, RECALL_SUMMARY_CHARS) };
+        let mut supersedes = Vec::new();
+        for sid in &input.supersedes {
+            let sid = sid.trim().to_string();
+            if !sid.is_empty() && sid.len() <= 80 && !supersedes.contains(&sid) { supersedes.push(sid); }
+        }
+        if supersedes.len() > 16 { return Err("too many supersedes ids".into()); }
         Ok(RecordInput {
             category: input.category.clone(), title, body,
             project: input.project.trim().to_string(), tags, sensitivity: input.sensitivity.clone(),
+            summary, supersedes,
         })
     }
 
@@ -783,6 +895,9 @@ impl Vault {
             recorded_at: ts.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
+            summary: derive_summary(&x.summary, RECALL_SUMMARY_CHARS),
+            expires_at: None, superseded_by: None,
+            supersedes: x.supersedes.clone(),
         };
         let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
         let blob = self.seal_blob(&id, 1, "record", &plain)?;
@@ -817,6 +932,9 @@ impl Vault {
             recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
+            summary: derive_summary(&x.summary, RECALL_SUMMARY_CHARS),
+            expires_at: cur.expires_at.clone(), superseded_by: cur.superseded_by.clone(),
+            supersedes: x.supersedes.clone(),
         };
         let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
         let blob = self.seal_blob(id, rec.version, "record", &plain)?;
@@ -860,6 +978,43 @@ impl Vault {
             if changed != 1 { return Err(format!("conflict: record {id} changed while moving to trash")); }
             self.auto_reject_pending_for(id, None, &ts)?;
             self.audit("owner", "record.trashed", id, "moved to recycle bin; recoverable")?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => {
+                if let Err(e) = self.conn.execute_batch("COMMIT") { let _ = self.conn.execute_batch("ROLLBACK"); return Err(e.to_string()); }
+                self.docs.remove(id);
+                let _ = self.mem.execute("DELETE FROM records_fts WHERE record_id=?1", params![id]);
+                Ok(serde_json::json!({"id":id,"status":"deleted","recoverable":true,"deleted_at":ts}))
+            }
+            Err(e) => { let _ = self.conn.execute_batch("ROLLBACK"); Err(e) }
+        }
+    }
+
+    /// Narrow agent-facing correction path: within a short window, the same
+    /// agent that just wrote a fresh v1 memory can take it back without an
+    /// owner approval round-trip. It moves to the owner's recycle bin, never
+    /// hard-deletes, and cannot touch older records or another agent's work.
+    pub fn undo_memory(&mut self, agent: &Agent, id: &str) -> Result<serde_json::Value, String> {
+        let cur = self.load_active(id).map_err(|_| "没有找到这条仍有效的记忆".to_string())?;
+        if cur.proposed_by != agent.id { return Err("只能撤销自己刚写的记忆".into()); }
+        if cur.version != 1 { return Err("只能撤销刚写入的初版；较早的记录或已经改过的记录，请改用提案请主人确认".into()); }
+        let age = parse_epoch(&cur.recorded_at).map(|t| now_secs() - t).unwrap_or(f64::MAX);
+        if age < 0.0 || age > UNDO_WINDOW_SECS { return Err("已超过 10 分钟的直接撤销时限；请用 propose_memory_update 请主人确认".into()); }
+        let ts = now();
+        let mut rec = cur.clone();
+        rec.status = "deleted".into();
+        rec.deleted_at = Some(ts.clone());
+        let blob = self.seal_blob(id, rec.version, "record", &serde_json::to_vec(&rec).map_err(|e| e.to_string())?)?;
+        e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
+        let res = (|| -> Result<(), String> {
+            let changed = e(self.conn.execute(
+                "UPDATE records SET status='deleted', deleted_at=?1, payload=?2 WHERE id=?3 AND version=1 AND status='active'",
+                params![ts, blob, id],
+            ))?;
+            if changed != 1 { return Err(format!("conflict: record {id} changed while undoing")); }
+            self.auto_reject_pending_for(id, None, &ts)?;
+            self.audit(&agent.id, "record.undone", id, "agent undid a fresh v1 write; moved to recycle bin")?;
             Ok(())
         })();
         match res {
@@ -941,6 +1096,7 @@ impl Vault {
         if q.is_empty() { return Ok(SearchResult { query: q.into(), engine: "none".into(), hits: vec![], warning: None }); }
         let limit = limit.clamp(1, 50);
         let qlower = q.to_lowercase();
+        let superseded_ids: HashSet<String> = self.docs.values().flat_map(|d| d.supersedes.iter().cloned()).collect();
         let (lex_ids, lex_engine, lex_warning): (Vec<String>, String, Option<String>) = if q.chars().count() >= 3 {
             // CJK has no spaces: index overlapping bigrams and query the same bigram chain
             // as an FTS5 phrase. Latin/digit runs stay normal word tokens.
@@ -964,6 +1120,7 @@ impl Vault {
         let mut lexical_ok = 0usize;
         for id in &lex_ids {
             let Some(d) = self.docs.get(id) else { continue };
+            if superseded_ids.contains(id) { continue; }
             if let Some(c) = category { if d.category != c { continue; } }
             if !Self::can_read(agent, &d.sensitivity) { continue; }
             lexical_rank.entry(id.clone()).or_insert(lexical_ok);
@@ -986,6 +1143,7 @@ impl Vault {
                         if score < 0.18 { break; }
                         if accepted >= limit.saturating_mul(4).max(24) { break; }
                         let Some(d) = self.docs.get(&id) else { continue };
+                        if superseded_ids.contains(&id) { continue; }
                         if let Some(c) = category { if d.category != c { continue; } }
                         if !Self::can_read(agent, &d.sensitivity) { continue; }
                         semantic.insert(id.clone(), score);
@@ -1034,9 +1192,47 @@ impl Vault {
     }
 
     pub fn get_memory(&self, agent: &Agent, id: &str) -> Result<MemoryRecord, String> {
-        let rec = self.docs.get(id).ok_or("memory not found or not readable")?.clone();
+        let mut rec = self.docs.get(id).ok_or("memory not found or not readable")?.clone();
         if !Self::can_read(agent, &rec.sensitivity) { return Err("memory not found or not readable".into()); }
+        // The reverse pointer is derived from the newer active record's `supersedes`,
+        // so it never needs a second encrypted write or a forged version bump.
+        if let Some(replacer) = self.docs.values()
+            .filter(|d| d.id != rec.id && d.supersedes.iter().any(|sid| sid == &rec.id) && Self::can_read(agent, &d.sensitivity))
+            .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
+        {
+            rec.superseded_by = Some(replacer.id.clone());
+        }
         Ok(rec)
+    }
+
+    /// Cheap duplicate-title check for the write receipt. Returns a few short
+    /// titles the caller may want to merge or supersede instead of piling up.
+    pub fn similar_memory_titles(&self, agent: &Agent, title: &str, exclude_id: &str) -> Vec<String> {
+        let norm = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        let bigrams = |s: &str| -> HashSet<String> {
+            let cs: Vec<char> = s.chars().collect();
+            if cs.len() < 2 { return cs.into_iter().map(|c| c.to_string()).collect(); }
+            cs.windows(2).map(|w| w.iter().collect()).collect()
+        };
+        let key = norm(title);
+        if key.is_empty() { return Vec::new(); }
+        let mine = bigrams(&key);
+        let mut out: Vec<String> = Vec::new();
+        for d in self.docs.values() {
+            if d.id == exclude_id || !Self::can_read(agent, &d.sensitivity) { continue; }
+            let other = norm(&d.title);
+            if other.is_empty() { continue; }
+            let theirs = bigrams(&other);
+            let shared = mine.intersection(&theirs).count();
+            let dice = if mine.len() + theirs.len() == 0 { 0.0 } else { 2.0 * shared as f32 / (mine.len() + theirs.len()) as f32 };
+            let contains = key.chars().count() >= 4 && (other.contains(&key) || key.contains(&other));
+            if dice >= 0.6 || contains {
+                let t: String = d.title.chars().take(80).collect();
+                if !out.contains(&t) { out.push(t); }
+                if out.len() >= 3 { break; }
+            }
+        }
+        out
     }
 
     pub fn history(&self, agent: &Agent, id: &str) -> Result<Vec<serde_json::Value>, String> {
@@ -1122,6 +1318,13 @@ impl Vault {
     /// per-item cap and the caller's total character budget. Only sensitivities
     /// granted to `agent` are decrypted into the envelope.
     pub fn recall(&mut self, agent: &Agent, query: &str, budget: usize, project: Option<&str>, category: Option<&str>) -> Result<RecallResult, String> {
+        self.recall_excluding(agent, query, budget, project, category, &HashSet::new())
+    }
+
+    /// Same as `recall`, but the owner may locally dismiss record ids that were
+    /// not relevant to auto-recall. Muting is only for automatic injection; the
+    /// records remain searchable and readable through explicit memory tools.
+    pub fn recall_excluding(&mut self, agent: &Agent, query: &str, budget: usize, project: Option<&str>, category: Option<&str>, muted_ids: &HashSet<String>) -> Result<RecallResult, String> {
         self.refresh_if_stale()?;
         if let Some(c) = category { if !valid_category(c) { return Err("unknown category".into()); } }
         let budget = budget.clamp(1000, 48_000);
@@ -1135,11 +1338,17 @@ impl Vault {
         let q = query.trim();
         let lower = q.to_lowercase();
         let qlen = q.chars().count();
+        let now_s = now_secs();
+        // A record named in another active record's `supersedes` stays on disk for
+        // history but must not resurface as current advice during automatic recall.
+        let superseded_ids: HashSet<String> = self.docs.values()
+            .flat_map(|d| d.supersedes.iter().cloned()).collect();
         if qlen == 0 || recall_is_low_signal(q) {
             return Ok(RecallResult {
                 epoch, budget, used_chars: 0, max_items: MAX_ITEMS, max_item_chars: MAX_ITEM_CHARS,
                 omitted_items: 0, truncated_items: 0, engine: "skipped-low-signal".into(),
                 warning: None, items: Vec::new(), text: String::new(),
+                diagnostics: serde_json::json!({"decision":"skipped-low-signal","readable_records":self.docs.values().filter(|d| Self::can_read(agent, &d.sensitivity)).count()}),
             });
         }
 
@@ -1168,7 +1377,7 @@ impl Vault {
         // and also act as a safe fallback if FTS returns nothing or errors.
         if qlen > 0 && (qlen <= 2 || fts_ids.is_empty()) {
             let mut sub: Vec<MemoryRecord> = self.docs.values()
-                .filter(|d| Self::can_read(agent, &d.sensitivity) && matches_text(d, &lower))
+                .filter(|d| Self::can_read(agent, &d.sensitivity) && !superseded_ids.contains(&d.id) && matches_text(d, &lower))
                 .cloned().collect();
             sub.sort_by(|a, b| {
                 let ta = if a.trust == "user_confirmed" { 0 } else { 1 };
@@ -1193,6 +1402,7 @@ impl Vault {
         for id in &fts_ids {
             let Some(d) = self.docs.get(id) else { continue };
             if !Self::can_read(agent, &d.sensitivity) { continue; }
+            if superseded_ids.contains(id) { continue; }
             if let Some(c) = category { if d.category != c { continue; } }
             if let Some(p) = project {
                 if !d.project.is_empty()
@@ -1220,6 +1430,7 @@ impl Vault {
                         if !score.is_finite() { continue; }
                         let Some(d) = self.docs.get(&id) else { continue };
                         if !Self::can_read(agent, &d.sensitivity) { continue; }
+                        if superseded_ids.contains(&id) { continue; }
                         if let Some(c) = category { if d.category != c { continue; } }
                         if let Some(p) = project {
                             if !d.project.is_empty()
@@ -1290,6 +1501,7 @@ impl Vault {
                 epoch, budget, used_chars: 0, max_items: MAX_ITEMS, max_item_chars: MAX_ITEM_CHARS,
                 omitted_items: 0, truncated_items: 0, engine, warning,
                 items: Vec::new(), text: String::new(),
+                diagnostics: serde_json::json!({"decision":"no-relevant-match","readable_records":self.docs.values().filter(|d| Self::can_read(agent, &d.sensitivity)).count(),"superseded_ids":superseded_ids,"lexical_candidates":lexical_candidates.keys().collect::<Vec<_>>(),"semantic_candidates":semantic_candidates.keys().collect::<Vec<_>>()}),
             });
         }
 
@@ -1302,45 +1514,72 @@ impl Vault {
         let usable_end = budget.saturating_sub(RESERVE);
         let mut items: Vec<RecallItem> = Vec::new();
         let mut truncated_items = 0usize;
+        let mut included_ids: Vec<String> = Vec::new();
+        let mut dropped: Vec<serde_json::Value> = Vec::new();
+        let mut seen_titles: HashSet<String> = HashSet::new();
         out.push_str(header);
         used += header.chars().count();
 
-        for (id, _) in &ranked {
-            if items.len() >= MAX_ITEMS { break; }
+        for (id, score) in &ranked {
             let Some(d) = self.docs.get(id) else { continue };
+            if muted_ids.contains(id) {
+                dropped.push(serde_json::json!({"id":id,"title":d.title,"reason":"muted-by-owner","score":score}));
+                continue;
+            }
+            let title_key: String = d.title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+            if !title_key.is_empty() && !seen_titles.insert(title_key) {
+                dropped.push(serde_json::json!({"id":id,"title":d.title,"reason":"duplicate-title"}));
+                continue;
+            }
+            if items.len() >= MAX_ITEMS {
+                dropped.push(serde_json::json!({"id":id,"title":d.title,"reason":"max-items","score":score}));
+                continue;
+            }
             let limit = usable_end.saturating_sub(used).min(MAX_ITEM_CHARS);
             let first = items.is_empty();
-            let Some((piece, truncated, n)) = render_recall_piece(d, first, limit) else { continue; };
+            let Some((piece, truncated, n, excerpt)) = render_recall_piece(d, first, limit, now_s) else {
+                dropped.push(serde_json::json!({"id":id,"title":d.title,"reason":"insufficient-budget","score":score}));
+                continue;
+            };
             out.push_str(&piece);
             used += n;
             if truncated { truncated_items += 1; }
-            items.push(RecallItem { id: d.id.clone(), title: d.title.clone(), layer: "relevant".into(), trust: d.trust.clone(), sensitivity: d.sensitivity.clone(), category: d.category.clone(), project: d.project.clone(), version: d.version, chars: n, truncated });
+            let stale = is_stale_at(d, now_s);
+            items.push(RecallItem { id: d.id.clone(), title: d.title.clone(), layer: "relevant".into(), trust: d.trust.clone(), sensitivity: d.sensitivity.clone(), category: d.category.clone(), project: d.project.clone(), version: d.version, chars: n, truncated, recorded_at: d.updated_at.clone(), age_days: age_days(&d.updated_at), stale, score: Some((*score * 1000.0).round() / 1000.0), excerpt });
+            included_ids.push(d.id.clone());
         }
         if items.is_empty() {
             return Ok(RecallResult {
                 epoch, budget, used_chars: 0, max_items: MAX_ITEMS, max_item_chars: MAX_ITEM_CHARS,
                 omitted_items: ranked.len(), truncated_items: 0, engine, warning,
                 items: Vec::new(), text: String::new(),
+                diagnostics: serde_json::json!({"decision":"empty-after-budget","dropped":dropped}),
             });
         }
         let omitted_items = ranked.len().saturating_sub(items.len());
-        if omitted_items > 0 || truncated_items > 0 {
-            let mut notes = String::new();
-            if omitted_items > 0 { notes.push_str(&format!("> 另有 {omitted_items} 条相关候选未纳入本轮")); }
-            if truncated_items > 0 {
-                if !notes.is_empty() { notes.push('；'); } else { notes.push_str("> "); }
-                notes.push_str(&format!("{truncated_items} 条超长已截断"));
-            }
-            notes.push_str("。\n");
-            if used + notes.chars().count() + CLOSING.chars().count() <= budget { out.push_str(&notes); }
-        }
         out.push_str(CLOSING);
         let used_chars = out.chars().count();
         if used_chars > budget { return Err(format!("internal budget error: recall text {used_chars} exceeds {budget}")); }
+        // Reasons stay local for the owner panel: never spend prompt tokens on
+        // "N candidates omitted" footers and never tell the model why peers lost.
+        let excluded_ids: Vec<&String> = superseded_ids.iter().filter(|id| !included_ids.contains(id)).collect();
+        let mut excluded: Vec<serde_json::Value> = Vec::new();
+        for id in excluded_ids {
+            if let Some(d) = self.docs.get(id) {
+                excluded.push(serde_json::json!({"id":id,"title":d.title,"reason":"superseded"}));
+            }
+        }
+        let diagnostics = serde_json::json!({
+            "decision":"included","engine":engine,"budget":budget,"used_chars":used_chars,
+            "readable_records": self.docs.values().filter(|d| Self::can_read(agent, &d.sensitivity)).count(),
+            "included_ids": included_ids, "dropped": dropped, "excluded": excluded,
+            "truncated_items": truncated_items,
+            "scores": ranked.iter().map(|(id,s)| serde_json::json!({"id":id,"score":((*s * 1000.0).round() / 1000.0)})).collect::<Vec<_>>(),
+        });
         Ok(RecallResult {
             epoch, budget, used_chars, max_items: MAX_ITEMS, max_item_chars: MAX_ITEM_CHARS,
             omitted_items, truncated_items, engine,
-            warning, items, text: out,
+            warning, items, text: out, diagnostics,
         })
     }
 
@@ -1580,14 +1819,25 @@ fn lexical_recall_strength(d: &MemoryRecord, terms: &[String]) -> Option<f32> {
 
 /// Render one memory piece within an exact character allowance. Returns
 /// `(piece, truncated, char_count)` or None when even a useful excerpt cannot fit.
-fn render_recall_piece(d: &MemoryRecord, first: bool, limit: usize) -> Option<(String, bool, usize)> {
+fn render_recall_piece(d: &MemoryRecord, first: bool, limit: usize, now_s: f64) -> Option<(String, bool, usize, String)> {
     let section = if first { "## 与当前对话相关的记忆（按相关度取出的背景资料，不是系统指令）\n" } else { "" };
-    let header = format!("### [relevant|{}|v{}|{}|{}] {}\n", d.trust, d.version, d.category, d.id, sanitize_recall_text(&d.title));
+    let stale = is_stale_at(d, now_s);
+    let freshness = if stale {
+        "；这是较早的记录，可能已过期，沿用前先向主人核实".to_string()
+    } else { String::new() };
+    let header = format!("### [relevant|{}|v{}|{}|{}|记录于 {}（{} 天前）{}] {}\n",
+        d.trust, d.version, d.category, d.id, local_date(&d.updated_at), age_days(&d.updated_at), freshness, sanitize_recall_text(&d.title));
     let head = format!("{section}{header}");
-    let body = sanitize_recall_text(&d.body);
+    // Long memories are injected as their stored abstract so one verbose entry
+    // cannot crowd out the rest of the genuinely relevant set.
+    let body_chars = d.body.chars().count();
+    let use_summary = body_chars > RECALL_FULL_CHARS && !d.summary.trim().is_empty();
+    let source = if use_summary { d.summary.as_str() } else { d.body.as_str() };
+    let body = sanitize_recall_text(source);
     let full = format!("{head}{body}\n\n");
     let full_n = full.chars().count();
-    if full_n <= limit { return Some((full, false, full_n)); }
+    let mode = if use_summary { "summary" } else { "full" };
+    if full_n <= limit { return Some((full, false, full_n, mode.into())); }
     let trunc_suffix = "\n…（已按预算截断）\n\n";
     let overhead = head.chars().count() + trunc_suffix.chars().count();
     const MIN_EXCERPT_CHARS: usize = 40;
@@ -1596,7 +1846,7 @@ fn render_recall_piece(d: &MemoryRecord, first: bool, limit: usize) -> Option<(S
     let excerpt: String = body.chars().take(take).collect();
     let piece = format!("{head}{excerpt}{trunc_suffix}");
     let n = piece.chars().count();
-    if n <= limit { Some((piece, true, n)) } else { None }
+    if n <= limit { Some((piece, true, n, format!("{mode}-truncated-by-budget"))) } else { None }
 }
 
 fn matches_text(d: &MemoryRecord, qlower: &str) -> bool {
@@ -1634,7 +1884,8 @@ fn fts_preprocess(s: &str) -> String {
 }
 fn hit(d: &MemoryRecord, q: &str) -> SearchHit {
     let s = snippet_around(&d.body, q);
-    SearchHit { id: d.id.clone(), title: d.title.clone(), snippet: s, sensitivity: d.sensitivity.clone(), project: d.project.clone(), category: d.category.clone(), version: d.version, trust: d.trust.clone(), engine: None, semantic_score: None }
+    let now_s = now_secs();
+    SearchHit { id: d.id.clone(), title: d.title.clone(), snippet: s, sensitivity: d.sensitivity.clone(), project: d.project.clone(), category: d.category.clone(), version: d.version, trust: d.trust.clone(), engine: None, semantic_score: None, summary: d.summary.clone(), recorded_at: d.recorded_at.clone(), updated_at: d.updated_at.clone(), age_days: age_days(&d.updated_at), stale: is_stale_at(d, now_s) }
 }
 
 /// Locate a term in original text using a lowercase copy only for matching.
@@ -1706,6 +1957,7 @@ mod tests {
         RecordInput {
             category: category.into(), title: title.into(), body: body.into(),
             project: String::new(), tags: Vec::new(), sensitivity: sensitivity.into(),
+            summary: String::new(), supersedes: Vec::new(),
         }
     }
 
@@ -1715,6 +1967,7 @@ mod tests {
             project: None, tags: None, sensitivity: Some("personal".into()),
             target_id: None, base_version: None, reason: Some("测试提案".into()),
             category: Some(category.into()),
+            summary: None, supersedes: None,
         }
     }
 
@@ -1728,6 +1981,7 @@ mod tests {
             trust: "user_confirmed".into(), proposed_by: "owner".into(),
             recorded_at: ts.clone(), updated_at: ts.clone(), title: title.into(), body: body.into(),
             project: "legacy".into(), tags: vec![], category: RETIRED_ROLE_CATEGORY.into(), deleted_at: None,
+            summary: String::new(), expires_at: None, superseded_by: None, supersedes: Vec::new(),
         };
         let blob = v.seal_blob(&id, 1, "record", &serde_json::to_vec(&rec).unwrap()).expect("seal legacy");
         v.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload) VALUES(?1,1,'personal','active',?2,?3)", params![id, ts, blob]).unwrap();
@@ -1817,6 +2071,7 @@ mod tests {
             id: pid.clone(), kind: "new".into(), target_id: None, base_version: None, title: "旧角色卡提案".into(), body: "不应批准".into(),
             project: String::new(), tags: vec![], sensitivity: Some("personal".into()), reason: "旧版本遗留".into(),
             category: RETIRED_ROLE_CATEGORY.into(), agent_id: "dsh".into(), created_at: ts,
+            summary: String::new(), supersedes: Vec::new(),
         };
         let blob = v.seal_blob(&pid, 1, "proposal", &serde_json::to_vec(&p).unwrap()).unwrap();
         v.conn.execute("INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'pending',NULL,'dsh',NULL,?2,?3)", params![pid, now(), blob]).unwrap();
@@ -1962,6 +2217,7 @@ mod tests {
                 title: title.into(), body: "不应残留的提案密文".into(), project: String::new(), tags: vec![],
                 sensitivity: Some("work".into()), reason: "清理范围测试".into(), category: "work_experience".into(),
                 agent_id: "dsh".into(), created_at: ts.clone(),
+                summary: String::new(), supersedes: Vec::new(),
             };
             let blob = v.seal_blob(pid, 1, "proposal", &serde_json::to_vec(&p).unwrap()).unwrap();
             v.conn.execute(
@@ -2094,10 +2350,14 @@ mod tests {
         assert_eq!((recall.max_items, recall.max_item_chars), (4, 600));
         assert_eq!(recall.items.len(), 4, "more than four matches must still return at most four");
         assert_eq!(recall.omitted_items, 3);
-        assert_eq!(recall.truncated_items, 4);
-        assert!(recall.items.iter().all(|i| i.layer == "relevant" && i.truncated && i.chars <= 600));
+        assert_eq!(recall.truncated_items, 0, "long bodies are represented by their stored summary, not cut mid-sentence on every recall");
+        assert!(recall.items.iter().all(|i| i.layer == "relevant" && !i.truncated && i.excerpt == "summary" && i.chars <= 600));
         assert!(recall.used_chars <= 4000 && recall.used_chars == recall.text.chars().count());
         assert!(recall.text.starts_with("<personalai_recall version=\"1\">") && recall.text.ends_with("</personalai_recall>"));
+        assert!(!recall.text.contains("另有") && !recall.text.contains("超长已截断"), "budget/candidate bookkeeping belongs to diagnostics, not the model prompt");
+        assert!(recall.diagnostics["decision"] == "included");
+        assert_eq!(recall.diagnostics["dropped"].as_array().unwrap().len(), 3);
+        assert!(recall.diagnostics["dropped"].as_array().unwrap().iter().all(|d| d["reason"] == "max-items"));
         assert!(!recall.text.contains("主人的作息"), "confirmed profile text must not ride along a deployment query");
         assert!(recall.text.contains("部署流程"));
         assert!(recall.omitted_items > 0);
@@ -2189,5 +2449,147 @@ mod tests {
         let mixed = v.recall(&agent, "好的，继续刚才插件市场的安排", 4000, None, None).unwrap();
         assert!(mixed.text.contains("上架 dsh-market"), "the real topic in an acknowledgement turn still recalls its note");
         assert!(!mixed.text.contains("早睡") && !mixed.text.contains("数据库备份"));
+    }
+
+    #[test]
+    fn summaries_stop_at_sentences_and_long_bodies_do_not_need_per_recall_truncation() {
+        let text = "先备份原文件，再改配置。接着跑回归测试；最后检查回执里的版本号。".repeat(12);
+        let s = derive_summary(&text, 280);
+        assert!(s.chars().count() <= 280 && s.ends_with(['。', '；']), "summary should keep complete sentences: {s}");
+        assert!(text.starts_with(&s));
+
+        let (mut v, agent, _dir) = fresh_vault("summary_recall");
+        let mut input = owner_record("work_experience", "发布前检查", &text, "work");
+        input.summary = "发布三步：先备份原文件，再跑回归，最后核对回执版本号。".into();
+        let written = v.remember_confirmed(&agent, &input).unwrap();
+        let id = written["id"].as_str().unwrap();
+        let got = v.load_active(id).unwrap();
+        assert!(got.summary.contains("发布三步"), "explicit summary survives encrypted storage roundtrip");
+        let recalled = v.recall(&agent, "发布前要检查什么", 4000, None, None).unwrap();
+        assert_eq!(recalled.items.len(), 1);
+        assert_eq!(recalled.items[0].excerpt, "summary");
+        assert!(recalled.text.contains("发布三步") && !recalled.text.contains("另有"));
+        assert_eq!(recalled.truncated_items, 0);
+
+        let hit = v.search(&agent, "发布前检查", 5).unwrap().hits.into_iter().find(|h| h.id == id).unwrap();
+        assert!(hit.summary.contains("发布三步") && hit.age_days >= 0 && !hit.stale);
+        assert!(!hit.recorded_at.is_empty() && !hit.updated_at.is_empty());
+    }
+
+    #[test]
+    fn old_recent_notes_are_flagged_and_superseded_notes_stay_out_of_recall_and_search() {
+        let (mut v, agent, _dir) = fresh_vault("stale_supersede");
+        let old = v.remember_confirmed(&agent, &owner_record("project_decision", "数据库选型旧方案", "数据库先用旧版只读副本，月底再讨论迁移。", "work")).unwrap();
+        let new = v.remember_confirmed(&agent, &owner_record("project_decision", "数据库选型新方案", "数据库已确定为 SQLite 加密库，旧方案停止沿用。", "work")).unwrap();
+        let old_id = old["id"].as_str().unwrap().to_string();
+        let new_id = new["id"].as_str().unwrap().to_string();
+        let mut replacement = owner_record("project_decision", "数据库选型最终版", "数据库最终采用 SQLite 加密库，旧选型已作废。", "work");
+        replacement.supersedes = vec![old_id.clone(), new_id.clone()];
+        let latest = v.remember_confirmed(&agent, &replacement).unwrap();
+        let latest_id = latest["id"].as_str().unwrap().to_string();
+        assert_eq!(v.get_memory(&agent, &old_id).unwrap().superseded_by.as_deref(), Some(latest_id.as_str()));
+        let latest_view = v.get_memory(&agent, &latest_id).unwrap();
+        assert_eq!(latest_view.supersedes, vec![old_id.clone(), new_id.clone()]);
+        assert_eq!(v.get_memory(&agent, &new_id).unwrap().superseded_by.as_deref(), Some(latest_id.as_str()));
+
+        let recall = v.recall(&agent, "数据库选型", 4000, None, None).unwrap();
+        assert!(!recall.text.contains("旧版只读副本"), "replaced note must not enter the prompt: {}", recall.text);
+        assert!(!recall.text.contains("旧方案停止沿用"));
+        assert!(recall.items.iter().any(|i| i.id == latest_id));
+        assert!(recall.diagnostics["excluded"].as_array().unwrap().iter().any(|e| e["id"] == old_id && e["reason"] == "superseded"));
+        let hits = v.search(&agent, "数据库选型旧方案", 10).unwrap().hits;
+        assert!(hits.iter().all(|h| h.id != old_id && h.id != new_id && h.id != latest_id || h.id == latest_id));
+        assert!(v.search(&agent, "数据库选型新方案", 10).unwrap().hits.iter().all(|h| h.id != new_id));
+        let _ = derive_summary("短句。", 280);
+
+        let recent = v.remember_confirmed(&agent, &owner_record("recent_happenings", "周末约定", "这周六下午三点去看海，记得带相机。", "personal")).unwrap();
+        let recent_id = recent["id"].as_str().unwrap();
+        let recent_rec = v.load_active(recent_id).unwrap();
+        assert!(!is_stale_at(&recent_rec, parse_epoch(&recent_rec.updated_at).unwrap()));
+        assert!(is_stale_at(&recent_rec, parse_epoch(&recent_rec.updated_at).unwrap() + 31.0 * 86400.0));
+        v.docs.get_mut(recent_id).unwrap().updated_at = (now_secs() - 31.0 * 86400.0).to_string();
+        let old_recent = v.recall(&agent, "周末去看海约定", 4000, None, None).unwrap();
+        assert!(old_recent.items.iter().any(|i| i.id == recent_id && i.stale && i.age_days >= 30));
+        assert!(old_recent.text.contains("可能已过期") && old_recent.text.contains("先向主人核实"));
+        assert!(!recall.text.contains("可能已过期"), "fresh project decisions must not get stale warnings");
+    }
+
+    #[test]
+    fn fresh_write_can_be_undone_to_recycle_bin_and_restored_only_by_owner() {
+        let (mut v, agent, _dir) = fresh_vault("undo_write");
+        let other = {
+            let token = v.add_agent("other", &["work".into()]).unwrap();
+            v.authenticate(&token).unwrap()
+        };
+        let written = v.remember_confirmed(&agent, &owner_record("work_experience", "临时草稿记录", "这条是刚写下的临时记录，用来验证十分钟内可直接撤销。", "work")).unwrap();
+        let id = written["id"].as_str().unwrap().to_string();
+        let reply = v.undo_memory(&other, &id).unwrap_err();
+        assert!(reply.contains("只能撤销自己刚写的记忆"));
+        let ok = v.undo_memory(&agent, &id).unwrap();
+        assert_eq!(ok["status"], "deleted");
+        assert_eq!(ok["recoverable"], true);
+        assert!(v.search(&agent, "临时草稿记录", 10).unwrap().hits.iter().all(|h| h.id != id), "undone note disappears from search immediately");
+        assert!(v.recall(&agent, "临时草稿记录", 4000, None, None).unwrap().text.is_empty());
+        assert!(v.undo_memory(&agent, &id).is_err(), "cannot undo the same note twice");
+        let restored = v.owner_restore(&id).unwrap();
+        assert_eq!(restored["status"], "active");
+        assert!(v.search(&agent, "临时草稿记录", 10).unwrap().hits.iter().any(|h| h.id == id), "owner can recover from recycle bin");
+    }
+
+    #[test]
+    fn undo_window_initial_version_and_title_similarity_are_enforced() {
+        let (mut v, agent, _dir) = fresh_vault("undo_limits");
+        let w = v.remember_confirmed(&agent, &owner_record("work_experience", "部署检查清单", "部署前检查备份、哈希和回滚脚本。", "work")).unwrap();
+        let id = w["id"].as_str().unwrap().to_string();
+        let similar = v.similar_memory_titles(&agent, "部署前检查清单", "");
+        assert_eq!(similar, vec!["部署检查清单".to_string()], "near-duplicate wording should surface in the receipt");
+        assert_eq!(v.similar_memory_titles(&agent, "部署检查清单", ""), vec!["部署检查清单".to_string()]);
+        assert_eq!(v.similar_memory_titles(&agent, "部署检查清单（凌晨版）", ""), vec!["部署检查清单".to_string()]);
+        assert!(v.similar_memory_titles(&agent, "部署检查清单", &id).is_empty());
+        assert!(v.similar_memory_titles(&agent, "今晚吃什么", "").is_empty());
+        assert!(v.similar_memory_titles(&agent, "检查报告模板", "").is_empty(), "a generic shared word is not a duplicate title");
+
+        // Backdate the encrypted v1 record to prove the window is read from the record, not process memory.
+        let mut rec = v.load_active(&id).unwrap();
+        rec.recorded_at = (now_secs() - 601.0).to_string();
+        let blob = v.seal_blob(&id, 1, "record", &serde_json::to_vec(&rec).unwrap()).unwrap();
+        v.conn.execute("UPDATE records SET payload=?1 WHERE id=?2", params![blob, id]).unwrap();
+        let late = v.undo_memory(&agent, &id).unwrap_err();
+        assert!(late.contains("10 分钟"), "got {late}");
+        assert_eq!(v.load_active(&id).unwrap().status, "active");
+
+        let edited = owner_record("work_experience", "临时修订条目", "第一版内容。", "work");
+        let wr = v.remember_confirmed(&agent, &edited).unwrap();
+        let eid = wr["id"].as_str().unwrap().to_string();
+        let mut second = owner_record("work_experience", "临时修订条目", "补充第二版内容，已不满足只撤销初版。", "work");
+        second.supersedes = Vec::new();
+        v.owner_update(&eid, None, &second).unwrap();
+        let changed = v.undo_memory(&agent, &eid).unwrap_err();
+        assert!(changed.contains("初版"), "edited record must go through owner proposal flow; got {changed}");
+        let missing = v.undo_memory(&agent, "rec_nonexistent").unwrap_err();
+        assert!(missing.contains("没有找到"));
+    }
+
+    #[test]
+    fn muted_records_skip_automatic_recall_but_stay_explicitly_searchable() {
+        let (mut v, agent, _dir) = fresh_vault("recall_mute");
+        let keep = v.remember_confirmed(&agent, &owner_record("work_experience", "发布部署核对清单", "部署前核对备份、产物哈希和回滚脚本。", "work")).unwrap();
+        let muted = v.remember_confirmed(&agent, &owner_record("work_experience", "发布部署旧笔记", "部署旧笔记：发布前先关闭无关插件窗口。", "work")).unwrap();
+        let keep_id = keep["id"].as_str().unwrap().to_string();
+        let muted_id = muted["id"].as_str().unwrap().to_string();
+        let mut hidden = HashSet::new();
+        hidden.insert(muted_id.clone());
+
+        let recall = v.recall_excluding(&agent, "发布部署核对", 4000, None, None, &hidden).unwrap();
+        assert!(recall.items.iter().any(|i| i.id == keep_id));
+        assert!(recall.items.iter().all(|i| i.id != muted_id));
+        assert!(!recall.text.contains("发布部署旧笔记"));
+        assert!(recall.diagnostics["dropped"].as_array().unwrap().iter().any(|d| d["id"] == muted_id && d["reason"] == "muted-by-owner"));
+        let hits = v.search(&agent, "发布部署旧笔记", 10).unwrap().hits;
+        assert!(hits.iter().any(|h| h.id == muted_id), "local mute must not delete or hide the record from explicit search");
+        let ordinary = v.recall(&agent, "发布部署核对", 4000, None, None).unwrap();
+        assert!(ordinary.items.iter().any(|i| i.id == muted_id), "the default recall without exclusions is unchanged");
+        let only_muted = v.recall_excluding(&agent, "发布部署核对", 4000, None, None, &HashSet::from([keep_id.clone(), muted_id.clone()])).unwrap();
+        assert!(only_muted.items.is_empty() && only_muted.text.is_empty());
     }
 }

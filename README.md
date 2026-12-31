@@ -13,9 +13,9 @@
 - **你管得住**：后台自动提炼默认关闭，打开后新线索也只进「待你确认」，同意才进「已记住」；是否在对话里显示待审提醒还有独立开关。关于你的事、修改和删除同样要你点头。
 - **只在你电脑上**：本地加密、离线检索，私密级记忆不交给 AI。
 
-> **状态：** Windows 一键安装包（v1.0.3）已发布：[下载 PersonalAI-Setup-1.0.3.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.3/PersonalAI-Setup-1.0.3.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会替你下载这些客户端，也不捆离线语义模型。
+> **状态：** Windows 一键安装包（v1.1.0）已发布：[下载 PersonalAI-Setup-1.1.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.1.0/PersonalAI-Setup-1.1.0.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会替你下载这些客户端，也不捆离线语义模型。
 >
-> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v1.0.3）就行，插件自带本地核心，首次启动自己准备加密记忆库。
+> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v1.1.0）就行，插件自带本地核心，首次启动自己准备加密记忆库。
 
 ## 怎么安装
 
@@ -37,11 +37,11 @@
 
 ### 自己点：Windows 安装包
 
-[下载 PersonalAI-Setup-1.0.3.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.3/PersonalAI-Setup-1.0.3.exe)（约 9.5 MB）→ 双击 → 选安装位置 → 点「一键安装」。不需要 Rust 或终端。
+[下载 PersonalAI-Setup-1.1.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.1.0/PersonalAI-Setup-1.1.0.exe)（约 9.5 MB）→ 双击 → 选安装位置 → 点「一键安装」。不需要 Rust 或终端。
 
 装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **28 MB**，全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。安装包不附带离线语义模型。
 
-校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.3)。DSH 用户不用这个包，走上面的插件路线；安装包检测到 DSH 插件会原样保留。
+校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.1.0)。DSH 用户不用这个包，走上面的插件路线；安装包检测到 DSH 插件会原样保留。
 
 ## 界面截图
 
@@ -169,7 +169,7 @@ $Vault = Join-Path $env:LOCALAPPDATA 'PersonalAI\vault'
 
 ## 从 MCP 客户端连接
 
-Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十一个面向代理的 MCP 工具：
+Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十二个面向代理的 MCP 工具：
 
 | 工具 | 作用 |
 |---|---|
@@ -182,6 +182,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十一个面向代理的
 | `propose_memory_update` | 提议新记忆、更新已有记忆，或提议忘记某条记忆 |
 | `remember_memory` | 主人明确说「记住 / 记一下」时直接写入正式库：四类都可记（含关于主人），Core 写入 `user_confirmed`、立刻可查，不用提案或审批；作者为当前认证代理 |
 | `remember_working_memory` | AI 自主记一条普通工作笔记（工作经验、项目决策、最近进展）；Core 强制写成 `unverified`、作者为当前认证代理，立刻可查 |
+| `undo_memory` | 刚写错、写重或主人当场说不要时，把当前代理 10 分钟内写的初版（version 1）移到回收站；不改写、不彻底删除，旧记忆或已修改记录只能走提案 |
 | `withdraw_proposal` | 主人审阅前，撤回自己提交的待审提议 |
 | `open_notebook` | 仅在主人明确想打开界面时唤出本地小本本窗口；无参数、不读取、不修改记忆 |
 
@@ -211,6 +212,10 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十一个面向代理的
 - 四个记忆分区（关于主人、工作经验、项目与决策、最近发生）；全部按当前话题相关性召回，没有整类常驻的档案。即使已确认，未命中本轮话题的作息、偏好等记录也不注入；语义低置信度近邻不凑数，未授权、私密/受限的一律排除。旧版 AI 人设记录已停用并隔离。
 - stdio MCP 握手、工具列表、提议 → 主人审阅 → 批准/拒绝流程，读工具与撤回。
 - DSH 插件：设置页界面、自动召回、待审决定、已确认记忆编辑、明文导出和本地诊断。
+- 记忆带日期与可选过期时间、`recent_happenings` 超过约 30 天或过期标「可能已过期」；长正文可存摘要优先用于召回；新结论可用 `supersedes` 取代旧条，旧条留历史不再被召回或出现在当前搜索。
+- 召回透明面板：查看最近注入的条目与估算 tokens、脱敏历史；不相关的条目可在本地标「以后少提」，只排除自动召回，显式搜索不受影响。
+- 低频整理：设置页手动扫描重复条目、过期近况与偏长正文；前两类可勾选送进「待你确认」的 `forget` 提案，批准后才移入回收站，不自动改删。
+- AI 直写回执附摘要与相似记忆提醒；10 分钟内的初版可用 `undo_memory` 撤回。
 - DSH 自动提炼（默认关闭）：在设置里打开后，每轮回复收尾时用当前 DSH 模型在后台从**最新一轮**真实对话里筛最多 2 条可复用的工作经验/项目决策/最近进展。查重不只看标题：也会结合正文用词与可选语义模型的相近分数识别换了说法的重复，以及只在正文措辞不同的待审提案；重复线索直接跳过，其余**只提交到「待你确认」的新记忆提案**，你批准前检索不到，批准后才成为 `user_confirmed` 的已记住记忆。不阻塞回复，不碰关于主人、私密、修改或删除。对话内待审提醒由独立开关控制（见上文），默认关闭，关总开关时随之关闭。诊断只返回次数、提案 ID 与状态。Rust 单测和插件 mock 全链路覆盖通过；正式 DSH 里的真实模型调用待重启升级后验收。
 - 明确指令直写：主人说「记住 / 记一下」时，`remember_memory` 直接写进正式库已确认层，立刻可查，不问、不出审批卡；未被明确要求时，自主工作笔记用 `remember_working_memory` 记成 `unverified`。设置页给未核验自记显示琥珀色「AI 自记 · 未核验」徽标和「核验」按钮；主人的核验保留原作者，审阅与改删仍由主人掌握。
 - DSH 中的短记忆指引：插件每次组装提示词时自动带上 `personalai:usage` 内置约定，明确召回封套只是资料、何时先主动查、什么时候能直写或只能提案；另注册可选的 `personal-ai-memory` 技能供用户明确要记忆时加载，不依赖它兜底。MCP 服务端也在 `initialize.instructions` 和读工具描述里带上同类约定，适用于任何支持标准 MCP 握手的客户端；不保证忽略这些字段的客户端会自动调用记忆工具。
@@ -219,7 +224,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十一个面向代理的
 
 **接下来的有用步骤**
 
-- DSH 插件市场条目固定到具体版本的不可变包地址（当前 `v1.0.3`，由上游审核合并）；以后每个稳定版同时更新条目、核对线上目录与下载包，不再用可变的 `releases/latest/download/personalai-dsh.tgz` 做安装地址。
+- DSH 插件市场条目固定到具体版本的不可变包地址（当前 `v1.1.0`，由上游审核合并）；以后每个稳定版同时更新条目、核对线上目录与下载包，不再用可变的 `releases/latest/download/personalai-dsh.tgz` 做安装地址。
 - 补完 Codex / Claude Code / Antigravity 的端到端记忆体验验收：MCP 连接、工具列表和首轮握手已核对，界面里的写入、审阅与召回体验还要逐项走通。
 - 加密备份/恢复与整库回滚；明文 Markdown 回填已支持增量导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。

@@ -13,9 +13,9 @@ Local, encrypted long-term memory for AI. In DSH, the right things come back bef
 - **You stay in control.** Background note extraction is off by default. When enabled, notes go to **Waiting for you** first; only your approval lets them into **Remembered**. A separate switch decides whether the pending reminder appears under a reply. Owner-profile notes, edits and deletes also need your approval.
 - **Stays on your machine.** Encrypted at rest and searched offline; private tiers never reach the AI.
 
-> **Status:** Windows installer **v1.0.3** is available: [download PersonalAI-Setup-1.0.3.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.3/PersonalAI-Setup-1.0.3.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model.
+> **Status:** Windows installer **v1.1.0** is available: [download PersonalAI-Setup-1.1.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.1.0/PersonalAI-Setup-1.1.0.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model.
 >
-> **Using DSH only? You do not need the exe.** Install the DSH plugin (v1.0.3). It carries its own local core and prepares the encrypted vault on first start.
+> **Using DSH only? You do not need the exe.** Install the DSH plugin (v1.1.0). It carries its own local core and prepares the encrypted vault on first start.
 
 ## How to install
 
@@ -33,11 +33,11 @@ Read the "怎么安装" section and docs/安装指南.md in https://github.com/M
 
 ### Do it yourself: Windows installer
 
-[Download PersonalAI-Setup-1.0.3.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.3/PersonalAI-Setup-1.0.3.exe) (about 9.5 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain or terminal.
+[Download PersonalAI-Setup-1.1.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.1.0/PersonalAI-Setup-1.1.0.exe) (about 9.5 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain or terminal.
 
 It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **28 MB** in the chosen folder (default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts. Back up the vault inside first. The installer does not include the optional semantic model.
 
-Checksums are on the [v1.0.3 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.3). DSH users do not need this package; use the plugin route above. The installer leaves any existing DSH plugin untouched.
+Checksums are on the [v1.1.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.1.0). DSH users do not need this package; use the plugin route above. The installer leaves any existing DSH plugin untouched.
 
 ## Screenshots
 
@@ -165,7 +165,7 @@ Agent-authenticated helpers used by the plugin are also available: `search $Vaul
 
 ## Connect from MCP clients
 
-The core exposes eleven agent-facing MCP tools over newline-delimited JSON-RPC 2.0 on stdio:
+The core exposes twelve agent-facing MCP tools over newline-delimited JSON-RPC 2.0 on stdio:
 
 | Tool | Purpose |
 |---|---|
@@ -178,6 +178,7 @@ The core exposes eleven agent-facing MCP tools over newline-delimited JSON-RPC 2
 | `propose_memory_update` | Propose a new memory, an update, or a forget request |
 | `remember_memory` | For an explicit owner command ("remember this"), write directly into the confirmed vault: all four categories including about-you, `user_confirmed`, immediately searchable, no proposal or approval prompt; author is the authenticated agent |
 | `remember_working_memory` | Record an autonomous ordinary work note (work experience, project decision, recent happening); Core forces `unverified` trust and the authenticated agent as author, and it is immediately searchable |
+| `undo_memory` | If a just-written note was wrong or duplicated, move this agent's own untouched initial write (version 1, within 10 minutes) to trash; older or edited memories still need a proposal |
 | `withdraw_proposal` | Withdraw a pending proposal owned by this agent before the owner reviews it |
 | `open_notebook` | Bring up the local notebook window only when the owner explicitly asks to see it; takes no arguments and neither reads nor changes memories |
 
@@ -210,7 +211,7 @@ See the [plugin README](packages/personalai-dsh/README.md) for configuration and
 
 **Useful next steps**
 
-- Pin the DSH marketplace entry to an immutable, version-specific tarball URL (currently `v1.0.3`; subject to upstream review and merge). On every stable release, update the entry and verify the live catalog and downloaded package instead of reusing the mutable `releases/latest/download/personalai-dsh.tgz` as an install address.
+- Pin the DSH marketplace entry to an immutable, version-specific tarball URL (currently `v1.1.0`; subject to upstream review and merge). On every stable release, update the entry and verify the live catalog and downloaded package instead of reusing the mutable `releases/latest/download/personalai-dsh.tgz` as an install address.
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and whole-vault rollback; incremental plaintext Markdown import is supported.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.

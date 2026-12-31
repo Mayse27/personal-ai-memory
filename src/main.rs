@@ -1,6 +1,7 @@
 use personalai::core::{ProposalIn, RecordInput, Vault};
 use personalai::crypto::{self, MasterKey};
 use personalai::dpapi;
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -171,6 +172,7 @@ fn main() {
             let mut budget: usize = 2000;
             let mut project: Option<String> = None;
             let mut category: Option<String> = None;
+            let mut muted_ids: HashSet<String> = HashSet::new();
             let mut i = 2usize;
             while i < args.len() {
                 match args[i].as_str() {
@@ -179,6 +181,11 @@ fn main() {
                     "--budget" => { budget = args.get(i + 1).ok_or("--budget needs a value")?.parse::<usize>().map_err(|_| "--budget must be an integer")?; i += 2; }
                     "--project" => { project = Some(args.get(i + 1).cloned().ok_or("--project needs a value")?); i += 2; }
                     "--category" => { category = Some(args.get(i + 1).cloned().ok_or("--category needs a value")?); i += 2; }
+                    "--exclude" => {
+                        let raw = args.get(i + 1).ok_or("--exclude needs a value")?;
+                        for id in raw.split(',') { let id = id.trim(); if !id.is_empty() && id.len() <= 80 { muted_ids.insert(id.to_string()); } }
+                        i += 2;
+                    }
                     other if query.is_none() && !other.starts_with("--") => { query = Some(other.to_string()); i += 1; }
                     _ => { i += 1; }
                 }
@@ -186,7 +193,7 @@ fn main() {
             let query = query.unwrap_or_default();
             let mut v = open(dir)?;
             let agent = v.authenticate(&token)?;
-            let r = v.recall(&agent, &query, budget, project.as_deref(), category.as_deref())?;
+            let r = v.recall_excluding(&agent, &query, budget, project.as_deref(), category.as_deref(), &muted_ids)?;
             println!("{}", serde_json::to_string(&r).map_err(|x| x.to_string())?);
             Ok(())
         })(),
