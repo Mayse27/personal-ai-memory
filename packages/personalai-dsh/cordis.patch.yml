@@ -4,6 +4,7 @@
       config:
         demo: false
         autoRecall: true
-        autoExtract: false
+        autoExtract: true
+        autoExtractInChat: true
         recallBudget: 4000
         agentToken: ''

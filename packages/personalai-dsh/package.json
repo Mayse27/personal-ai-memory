@@ -1,8 +1,8 @@
 {
   "name": "personalai-dsh",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
-  "description": "Personal AI 小本本 for DSH — AI 记得住，你管得住：本地加密长期记忆、自动召回与按需下载的离线语义搜索；后台提炼默认关闭，只提交待你确认的提案。",
+  "description": "给 DSH 的本地加密长期记忆：想起相关记录，也记得你明确让记的事。新装默认开启自动召回、后台提炼和对话内提醒；提炼每轮可能多一次模型请求并产生费用，线索只进待你确认。离线语义模型按需下载。",
   "license": "MIT",
   "repository": {
     "type": "git",

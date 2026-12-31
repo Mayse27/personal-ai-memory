@@ -45,6 +45,12 @@ Rust 版本在根 `Cargo.toml` 与 `Cargo.lock`，插件版本在 `packages/pers
 - `packages/personalai-dsh/client.js` 里的 `summarizeNotebook(data)` 是界面计数和展示用数组的唯一入口；App、导出确认和回收站都从这里取值，别再各自读预计算的 `counts`。后端 `overview` 的 `counts.records / counts.pending` 仍保留自己的契约。
 - 改前端显示或统计后先跑 `node --test tests/personalai-dsh-ui-contract.test.mjs`：它加载真正的 `client.js` 渲染「已记住 / 待你确认 / 数据与导出」三个视图，故意塞给合成库错误的 `counts`，防止界面又拿预计算合计代替实际记录。再跑 `cargo test --lib --release overview -- --nocapture`，确认核心的活跃记录计数和待审提案计数没有混在一起。数据夹具里同时放「AI 自记、0 待审」和「真提案、2 待审」两类，不要只测全零待审。
 
+## 默认体验与设置迁移（v1.2.0 起）
+
+- 新装默认 `autoRecall: true`、`autoExtract: true`、`autoExtractInChat: true`、`semanticEnabled: false`。自动召回、后台提炼和对话内待审提醒开箱即用；离线语义模型仍按需下载。后台提炼是每轮一次额外模型请求，只提交「待你确认」的新提案，不直接写入，也不阻塞回复。别把它改回旧的全关默认而不改契约。
+- `dsh-plugin-settings.json` 由 `DEFAULT_PLUGIN_SETTINGS`、`PLUGIN_SETTINGS_VERSION` 管。保存过的每个开关值都原样保留，不做 v1 `false` 到 `true` 的迁移；保存时写 `settingsVersion: 2`。`cordis.patch.yml` / `config` 显式写的 `false` 始终优先，`true` 只作新装初值，不能盖掉已保存为关闭的开关。关总开关 `autoExtract` 时，`autoExtractInChat` 也关。
+- `tests/personalai-defaults-contract.test.mjs` 是默认体验的守门测试：新装真触发一次 mock 模型提取、旧存档关闭值原样保留、保存后关闭重启仍关闭、显式 `config: false` 优先、配置 `true` 不覆盖已保存的关闭选择，以及运行快照带最近一次失败。`tests/personalai-dsh-ui-contract.test.mjs` 覆盖新手指引可收起且可重新打开、与待审提案共存，设置页说明默认值、关闭、不可用状态、本次启动计数、最近一次提炼结果和费用边界。改默认值、设置保存或界面文案时一并跑 `node --test tests/*.test.mjs`，并同步中英文 README、插件 README、DETAIL、安装指南、locale、包描述和市场条目；别只改一个地方留下互相矛盾的说明。
+
 ## 常用命令
 
 Cargo 不在默认 PATH。在 Git Bash 里：
@@ -98,7 +104,8 @@ cp -f target/release/personalai.exe packages/personalai-dsh/bin/personalai-core.
 - GitHub API 令牌在本机 `~/.git-credentials` 的 URL **password** 里，不在 username；URL 解码后作 `Authorization: Bearer <token>`，绝不回显。GitHub Release 资产五件套：两个主文件、两个单独 `.sha256`、`SHA256SUMS.txt`。
 - 新 Release 上传前确认本地新产物已过校验；向 `upload_url` 的模板（去掉 `{?name,label}`）`?name=<URL 编码文件名>` POST。上传后以 API `digest`、`size` 核对，并实际 GET 公开 `browser_download_url` 重新算哈希。不要重复 POST 已成功的上传；遇到中途失败先查远端已有资产，只补缺失的文件，绝不删除或覆盖已上传的资产。
 - Release API JSON 用 `draft`、`prerelease`、`uploaded`、`digest` 等字段判断，不要假设有 `state`。历史资产名和 Release ID 随版本变，以 API 返回为准。
-- **插件市场与 GitHub 同步**：市场的 `tarball` 必须钉到该版本不可变的 `https://github.com/Mayse27/personal-ai-memory/releases/download/v<版本>/personalai-dsh.tgz`，不得写 `/releases/latest/`；当前固定 `v1.0.3`。版本无关的 `personalai-dsh.tgz` 只留作历史兼容，不再作为市场或已安装依赖的地址。每次 GitHub 稳定发版都要把 `docs/marketplace/personalai-dsh-entry.yml` 改到新版本 URL，并与 awesome-dsh-plugin 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源，提 PR 跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上条目是具体版本 URL、下载包版本与 SHA-256 和该版本 Release 一致。改条目或升级版本后运行 `node --test tests/marketplace-entry-contract.test.mjs`，确保 `tarball` 是不可变版本 URL 且与插件版本一致。
+- **插件市场与 GitHub 同步**：市场的 `tarball` 必须钉到该版本不可变的 `https://github.com/Mayse27/personal-ai-memory/releases/download/v<版本>/personalai-dsh.tgz`，不得写 `/releases/latest/`；当前线上固定 `v1.1.0`，下次发版改到新版本号。版本无关的 `personalai-dsh.tgz` 只留作历史兼容，不再作为市场或已安装依赖的地址。每次 GitHub 稳定发版都要把 `docs/marketplace/personalai-dsh-entry.yml` 改到新版本 URL，并与 awesome-dsh-plugin 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源，提 PR 跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上条目是具体版本 URL、下载包版本与 SHA-256 和该版本 Release 一致。改条目或升级版本后运行 `node --test tests/marketplace-entry-contract.test.mjs`，确保 `tarball` 是不可变版本 URL 且与插件版本一致。
+- **发版默认三处一起交付（2026-12-31 主人定的）**：稳定发版默认同时完成 GitHub（提交推送、tag、Release 与资产）、npm 和 DSH 插件市场同步，不再逐项请示。GitHub 公开资产与哈希验收通过后，在 `packages/personalai-dsh` 发布同版本的 `personalai-dsh@<版本>` 到 npm 公共仓库（`npm publish --access public`；先查该版本号未被占用，发布凭据只在本机进程内使用）；再更新市场条目并跟进上游合并和线上可见。npm 发布需一次性授权或验证码时先请主人确认，拿到授权后继续，不要把验证码写进回复或日志。三处任一未完成或外部审核待定，终报里逐项写清，不能把本地打包当成已发布。
 - v1.0.1 重建版和 v1.0.2 的同版本重传都是历史记录，只用于追溯，不照着再做。
 
 ## 给本机正式库写一条已确认工作笔记

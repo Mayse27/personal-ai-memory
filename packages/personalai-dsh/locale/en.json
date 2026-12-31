@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Personal AI Notebook",
-    "description": "Your AI remembers. You stay in control. Local encrypted memory for DSH with automatic recall. Optional on-device semantic search is downloaded only when you switch it on; background notes are off by default and wait in Pending for your approval.",
+    "description": "Encrypted long-term memory for DSH: recall relevant records automatically, and keep what you explicitly ask it to remember. Fresh installs enable automatic recall, background extraction and in-chat reminders. Extraction may add one model request per reply and incur charges; proposals wait for your approval. Optional on-device semantic search is downloaded only when you switch it on.",
     "detail": "docs/DETAIL.md"
   }
 }

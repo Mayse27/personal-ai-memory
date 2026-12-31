@@ -34,9 +34,10 @@ const SEMANTIC_FILES = [
 const SEMANTIC_TOTAL_BYTES = SEMANTIC_FILES.reduce((sum, file) => sum + file.bytes, 0);
 const DEFAULT_PLUGIN_SETTINGS = Object.freeze({
   semanticEnabled: false,
-  autoExtract: false,
-  autoExtractInChat: false,
+  autoExtract: true,
+  autoExtractInChat: true,
 });
+const PLUGIN_SETTINGS_VERSION = 2;
 export const RECALL_SECTION_NAME = 'personalai:recall';
 export const MEMORY_GUIDE_SECTION_NAME = 'personalai:usage';
 export const MEMORY_SKILL_NAME = 'personal-ai-memory';
@@ -622,10 +623,20 @@ export function apply(ctx, config = {}) {
   const pluginSettings = { ...settingsDefaults };
   try {
     const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    // Once a switch has been saved, its value is the owner's choice. In
+    // particular, do not rewrite an old saved false to the new install
+    // default: an off switch must survive both restart and upgrade.
     for (const key of Object.keys(DEFAULT_PLUGIN_SETTINGS)) {
       if (typeof saved?.[key] === 'boolean') pluginSettings[key] = saved[key];
     }
-  } catch { /* first run or old install: use safe defaults */ }
+  } catch { /* first run: use the defaults */ }
+  // An explicit false in config is an installation-level opt-out and wins
+  // over a stored choice. A config true remains an initial default only.
+  const lockedPluginSettings = Object.fromEntries(Object.keys(DEFAULT_PLUGIN_SETTINGS).map((key) => [key, cfg[key] === false]));
+  for (const key of Object.keys(lockedPluginSettings)) {
+    if (lockedPluginSettings[key]) pluginSettings[key] = false;
+  }
+  if (!pluginSettings.autoExtract) pluginSettings.autoExtractInChat = false;
   let agentToken = typeof cfg.agentToken === 'string' ? cfg.agentToken.trim() : '';
   const configuredBudget = Number.isInteger(cfg.recallBudget) ? cfg.recallBudget : 4000;
   const recallBudget = Math.max(1000, Math.min(48000, configuredBudget));
@@ -688,7 +699,7 @@ export function apply(ctx, config = {}) {
   function savePluginSettings() {
     mkdirSync(path.dirname(settingsPath), { recursive: true });
     const temp = `${settingsPath}.tmp-${process.pid}-${Date.now()}`;
-    const payload = {};
+    const payload = { settingsVersion: PLUGIN_SETTINGS_VERSION };
     for (const key of Object.keys(DEFAULT_PLUGIN_SETTINGS)) payload[key] = pluginSettings[key] === true;
     writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     renameSync(temp, settingsPath);
@@ -699,6 +710,7 @@ export function apply(ctx, config = {}) {
     return {
       ok: true,
       settings: { ...pluginSettings },
+      locked: { ...lockedPluginSettings },
       capabilities: {
         semanticInstalled: installed,
         semanticReady: semanticReady(),
@@ -714,13 +726,23 @@ export function apply(ctx, config = {}) {
         received_bytes: modelDownload.received,
         error: modelDownload.error,
       },
+      extract: {
+        enabled: autoExtractActive(),
+        in_chat: autoExtractInChatActive(),
+        calls: extractDiagnostics.calls,
+        proposed: extractDiagnostics.proposed,
+        skipped: extractDiagnostics.skipped,
+        failures: extractDiagnostics.failures,
+        last: extractDiagnostics.last,
+      },
     };
   }
 
   function updatePluginSettings(body) {
     const next = { ...pluginSettings };
     for (const key of Object.keys(DEFAULT_PLUGIN_SETTINGS)) {
-      if (typeof body?.[key] === 'boolean') next[key] = body[key];
+      // The settings panel cannot undo an explicit installation-level opt-out.
+      if (typeof body?.[key] === 'boolean' && !lockedPluginSettings[key]) next[key] = body[key];
     }
     if (next.semanticEnabled && !hasSemanticModel(modelDir)) {
       throw httpError(409, '语义模型还没下载，先下载再打开语义召回');

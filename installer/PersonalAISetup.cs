@@ -14,8 +14,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Personal AI 小本本 · 安装程序")]
 [assembly: AssemblyProduct("Personal AI 小本本")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace PersonalAISetup
 {
@@ -40,7 +40,7 @@ namespace PersonalAISetup
 
     internal sealed class Installer
     {
-        public const string ProductVersion = "1.1.0";
+        public const string ProductVersion = "1.2.0";
         public const string ServerName = "personal-ai-memory";
         private readonly Options o;
         private readonly JavaScriptSerializer ser = new JavaScriptSerializer();

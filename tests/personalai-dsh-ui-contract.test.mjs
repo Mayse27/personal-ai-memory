@@ -57,7 +57,7 @@ function createRenderer(fixtures) {
 
   function mount(options = {}) {
     let definition;
-    const window = { __ModuleLoader__: { load(value) { definition = value; } } };
+    const window = { __ModuleLoader__: { load(value) { definition = value; } }, localStorage: options.storage };
     vm.runInNewContext(source, { window }, { filename: clientPath });
     assert.equal(definition.id, 'personalai-dsh');
     const plugin = definition.factory((id) => {
@@ -76,6 +76,7 @@ function createRenderer(fixtures) {
     const state = {};
     if (options.data) state[0] = options.data;
     if (options.tab) state[4] = options.tab;
+    if (options.settings) state[24] = options.settings;
     fixtures.set(App, { overrides: state });
     return expand(createElement(App, {}));
   }
@@ -205,4 +206,132 @@ test('the client does not fall back to precomputed totals', () => {
   assert.match(source, /rememberedCount\s*:\s*records\.length/);
   assert.match(source, /awaitingConfirmationCount\s*:\s*pending\.length/);
   assert.doesNotMatch(source, /data\.counts\b/);
+});
+
+function makeSettings({ autoExtract = true, autoExtractInChat = true, ready = true, llmAvailable = true, extract, locked = {} } = {}) {
+  return {
+    ok: true,
+    settings: { semanticEnabled: false, autoExtract, autoExtractInChat },
+    locked,
+    capabilities: {
+      semanticInstalled: false, semanticReady: false, llmAvailable,
+      autoExtractReady: ready && llmAvailable && autoExtract,
+      autoExtractInChatReady: ready && llmAvailable && autoExtract && autoExtractInChat,
+    },
+    model: { active: false, received_bytes: 0, installed_bytes: 0, total_bytes: 75657974, error: null },
+    ...(extract ? { extract } : {}),
+  };
+}
+
+test('an empty notebook explains direct writes, default proposals and how to opt out', () => {
+  const tree = mountFixture({ data: makeOverview({ confirmed: 0, aiRecorded: 0, pending: 0 }), settings: makeSettings() });
+  const guide = nodeList(tree).find((node) => hasClass(node, 'pai-guide'));
+  assert.ok(guide, 'first-run guide should replace the plain empty state');
+  const text = compact(textOf(guide));
+  assert.match(text, /第一次用？先看这三步/);
+  assert.match(text, /直接说「记住：……」，或点右上角「记一条」。这些经你确认，会直接写进「已记住」。/);
+  assert.match(text, /新装默认开启：每轮回复后，后台会用当前模型读这轮对话，最多挑 2 条可复用的线索放进「待你确认」。你同意才会写入；每轮会多一次模型请求，可能产生费用。/);
+  assert.match(text, /记忆加密保存在这台电脑；自动提炼时，这轮对话会交给当前模型处理。/);
+  assert.match(text, /提取开关、对话内提醒和离线语义模型，都能在「设置与开关」分别调整。/);
+  assert.match(text, /查看设置/);
+  assert.match(text, /亲手记一条/);
+  assert.match(text, /看过了，收起/);
+});
+
+test('the first-run guide follows saved choices and reports an unavailable model channel', () => {
+  const data = makeOverview({ confirmed: 0, aiRecorded: 0, pending: 0 });
+  let guide = nodeList(mountFixture({ data, settings: makeSettings({ autoExtract: false, autoExtractInChat: false, ready: false }) }))
+    .find((node) => hasClass(node, 'pai-guide'));
+  assert.match(compact(textOf(guide)), /现在已关闭。可以在「设置与开关」重新打开/);
+  assert.match(compact(textOf(guide)), /可能产生费用/);
+  assert.doesNotMatch(compact(textOf(guide)), /暂时不会运行/);
+
+  guide = nodeList(mountFixture({ data, settings: makeSettings({ ready: false }) }))
+    .find((node) => hasClass(node, 'pai-guide'));
+  assert.match(compact(textOf(guide)), /开关是开的，但当前模型通道不可用，暂时不会运行/);
+});
+
+test('the guide stays visible beside waiting proposals and stays dismissed until reopened', () => {
+  const data = makeOverview({ confirmed: 2, aiRecorded: 0, pending: 1 });
+  const memory = new Map();
+  const storage = {
+    getItem(key) { return memory.has(key) ? memory.get(key) : null; },
+    setItem(key, value) { memory.set(key, String(value)); },
+    removeItem(key) { memory.delete(key); },
+  };
+  let tree = mountFixture({ data, settings: makeSettings(), storage });
+  assert.match(compact(textOf(nodeList(tree).find((node) => hasClass(node, 'pai-guide')))), /先看这三步/);
+  assert.match(compact(textOf(tree)), /有 1 件事，等你点头/);
+  const dismiss = nodeList(tree).find((node) => node.type === 'button' && node.props?.['aria-label'] === '收起新手指引');
+  assert.ok(dismiss, 'the guide needs a persistent dismiss control');
+  dismiss.props.onClick();
+  assert.equal(memory.get('personalai-dsh:first-run-guide-dismissed:v1'), '1');
+
+  tree = mountFixture({ data, settings: makeSettings(), storage });
+  assert.equal(nodeList(tree).find((node) => hasClass(node, 'pai-guide')), undefined);
+  assert.match(compact(textOf(tree)), /有 1 件事，等你点头/);
+
+  const settingsTree = mountFixture({ data, tab: 'settings', settings: makeSettings(), storage });
+  const reopen = nodeList(settingsTree).find((node) => node.type === 'button' && compact(textOf(node)) === '再看一次新手指引');
+  assert.ok(reopen, 'settings should let the owner bring the guide back');
+  reopen.props.onClick();
+  assert.equal(memory.has('personalai-dsh:first-run-guide-dismissed:v1'), false);
+  tree = mountFixture({ data, settings: makeSettings(), storage });
+  assert.ok(nodeList(tree).find((node) => hasClass(node, 'pai-guide')));
+});
+
+test('the settings panel states the new defaults and effective capability, not just toggle positions', () => {
+  const data = makeOverview({ confirmed: 0, aiRecorded: 0, pending: 0 });
+  let tree = mountFixture({ data, tab: 'settings', settings: makeSettings() });
+  let text = compact(textOf(tree));
+  assert.match(text, /新装默认开启自动召回和自动提炼；已经保存的开关按你的选择保留，明确关掉的不会因为升级被改回去/);
+  assert.match(text, /开启后，每轮回复结束会用当前模型在后台读一遍这轮对话，挑最多 2 条可复用的工作线索。每轮会多一次后台模型请求，可能产生费用，计费以你的账号账单为准；结果只进「待你确认」，你同意才会写入。/);
+  assert.match(text, /记忆加密存在本机；自动提炼时，这轮对话会交给当前模型处理/);
+  assert.match(text, /已开启/);
+  assert.match(text, /对话里提醒/);
+
+  tree = mountFixture({
+    data,
+    tab: 'settings',
+    settings: makeSettings({ autoExtract: false, autoExtractInChat: false, ready: false }),
+  });
+  text = compact(textOf(tree));
+  assert.match(text, /已关闭/);
+  assert.match(text, /先开自动提炼/);
+  tree = mountFixture({ data, tab: 'settings', settings: makeSettings({ ready: false }) });
+  text = compact(textOf(tree));
+  assert.match(text, /通道不可用/);
+
+  tree = mountFixture({
+    data, tab: 'settings',
+    settings: makeSettings({
+      autoExtract: false, autoExtractInChat: false, ready: false,
+      locked: { autoExtract: true, autoExtractInChat: true },
+    }),
+  });
+  const lockedText = compact(textOf(tree));
+  assert.match(lockedText, /插件配置已关闭/);
+  const lockedSwitches = nodeList(tree).filter((node) => node.props?.role === 'switch' && node.props?.['aria-label']?.includes('自动提炼'));
+  assert.equal(lockedSwitches.length, 2);
+  assert.ok(lockedSwitches.every((node) => node.props.disabled === true));
+});
+
+test('settings show extraction attempts, outcomes, last failure and the limits of cost reporting', () => {
+  const data = makeOverview({ confirmed: 0, aiRecorded: 0, pending: 0 });
+  let tree = mountFixture({
+    data, tab: 'settings',
+    settings: makeSettings({ extract: { enabled: true, in_chat: true, calls: 3, proposed: 1, skipped: 1, failures: 1, last: { status: 'failed', error: 'fixture rate limited' } } }),
+  });
+  let text = compact(textOf(tree));
+  assert.match(text, /自动提炼运行情况/);
+  assert.match(text, /本次 DSH 启动后：尝试 3 次 · 提交候选 1 条 · 失败 1 次/);
+  assert.match(text, /最近一次：提炼失败，fixture rate limited/);
+  assert.match(text, /不读取账号账单，也不估算 token 或费用/);
+
+  tree = mountFixture({
+    data, tab: 'settings',
+    settings: makeSettings({ extract: { enabled: true, in_chat: true, calls: 2, proposed: 2, skipped: 0, failures: 0, last: { status: 'proposed', ok: true, proposed: 2 } } }),
+  });
+  text = compact(textOf(tree));
+  assert.match(text, /最近一次：已运行，提交了 2 条线索，正在「待你确认」等你决定/);
 });
