@@ -13,9 +13,9 @@
 - **你管得住**：后台自动提炼默认关闭，打开后新线索也只进「待你确认」，同意才进「已记住」；是否在对话里显示待审提醒还有独立开关。关于你的事、修改和删除同样要你点头。
 - **只在你电脑上**：本地加密、离线检索，私密级记忆不交给 AI。
 
-> **状态：** Windows 一键安装包（v1.0.0）已发布：[下载 PersonalAI-Setup-1.0.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.0/PersonalAI-Setup-1.0.0.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会再替你下载这些客户端。安装包不再捆语义模型，体积轻了很多。
+> **状态：** Windows 一键安装包（v1.0.1）已发布：[下载 PersonalAI-Setup-1.0.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.1/PersonalAI-Setup-1.0.1.exe)。它装好小本本窗口、桌面入口、本地加密记忆库，并连接这台电脑上**已经装好**的 Codex、Claude Code、Antigravity；不会再替你下载这些客户端。安装包不再捆语义模型，体积轻了很多。
 >
-> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v1.0.0）就行——插件自带本地核心，首次启动自己准备加密记忆库。离线语义模型默认不下载，可在设置页「设置与开关」里按需下载并打开或关闭；自动提炼默认关闭，要不要在对话里出现待审提醒另有一个开关。
+> **只用 DSH 的话不用下载 exe。** 装 DSH 插件（v1.0.1）就行——插件自带本地核心，首次启动自己准备加密记忆库。离线语义模型默认不下载，可在设置页「设置与开关」里按需下载并打开或关闭；自动提炼默认关闭，要不要在对话里出现待审提醒另有一个开关。
 
 ## 怎么安装
 
@@ -37,11 +37,11 @@
 
 ### 自己点：Windows 安装包
 
-[下载 PersonalAI-Setup-1.0.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.0/PersonalAI-Setup-1.0.0.exe)（约 6.9 MB）→ 双击 → 选安装位置 → 点「一键安装」。不用装 Rust，不用开终端。
+[下载 PersonalAI-Setup-1.0.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.1/PersonalAI-Setup-1.0.1.exe)（约 6.9 MB）→ 双击 → 选安装位置 → 点「一键安装」。不用装 Rust，不用开终端。
 
 装好后，桌面和开始菜单会出现「Personal AI 小本本」，双击就能打开。安装约 **19.5 MB**，全部放在你选的目录（默认 `%LOCALAPPDATA%\PersonalAI`）；想卸载，删掉这个目录和快捷方式即可，记忆库也在里面，删之前先备份。已有记忆库会原样保留并继续用；程序升级前会留备份，已有同名 MCP 配置会跳过，改写配置前也会先备份。安装包不附带离线语义模型。
 
-校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.0)。DSH 走上面的插件路线就行，不用这个包；安装包检测到 DSH 插件会原样保留。
+校验值写在 [Release 页面](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.1)。DSH 走上面的插件路线就行，不用这个包；安装包检测到 DSH 插件会原样保留。
 
 ## 界面截图
 
@@ -215,7 +215,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十个面向代理的 MC
 
 **接下来的有用步骤**
 
-- 跟进 DSH 插件市场条目更新到 v1.0.0（tarball 与描述同步）。
+- 跟进 DSH 插件市场条目更新到 v1.0.1（tarball 与描述同步）。
 - 补完 Codex / Claude Code / Antigravity 的端到端记忆体验验收：MCP 连接、工具列表和首轮握手已核对，界面里的写入、审阅与召回体验还要逐项走通。
 - 加密备份/恢复与整库回滚；明文 Markdown 回填已支持增量导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。

@@ -13,9 +13,9 @@ Local, encrypted long-term memory for AI. In DSH, the right things come back bef
 - **You stay in control.** Background note extraction is off by default. When enabled, notes go to **Waiting for you** first; only your approval lets them into **Remembered**. A separate switch decides whether the pending reminder appears under a reply. Owner-profile notes, edits and deletes also need your approval.
 - **Stays on your machine.** Encrypted at rest and searched offline; private tiers never reach the AI.
 
-> **Status:** Windows installer **v1.0.0** is available: [download PersonalAI-Setup-1.0.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.0/PersonalAI-Setup-1.0.0.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model, so the download is much smaller.
+> **Status:** Windows installer **v1.0.1** is available: [download PersonalAI-Setup-1.0.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.1/PersonalAI-Setup-1.0.1.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model, so the download is much smaller.
 >
-> **Using DSH only? You do not need the exe.** Install the DSH plugin (v1.0.0): it carries its own local core and prepares the encrypted vault on first start. The offline semantic model is not downloaded by default: use **Settings & switches** to download it and toggle it on or off. Auto-distillation is also off by default, with a separate switch for the in-chat pending reminder.
+> **Using DSH only? You do not need the exe.** Install the DSH plugin (v1.0.1): it carries its own local core and prepares the encrypted vault on first start. The offline semantic model is not downloaded by default: use **Settings & switches** to download it and toggle it on or off. Auto-distillation is also off by default, with a separate switch for the in-chat pending reminder.
 
 ## How to install
 
@@ -33,11 +33,11 @@ Read the "怎么安装" section and docs/安装指南.md in https://github.com/M
 
 ### Do it yourself: Windows installer
 
-[Download PersonalAI-Setup-1.0.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.0/PersonalAI-Setup-1.0.0.exe) (about 6.9 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
+[Download PersonalAI-Setup-1.0.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.0.1/PersonalAI-Setup-1.0.1.exe) (about 6.9 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain and no terminal.
 
 It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **19.5 MB** in the chosen folder (default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts — back up the vault inside first. The installer does not include the optional semantic model.
 
-Checksums are on the [v1.0.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.0). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
+Checksums are on the [v1.0.1 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.0.1). DSH users can simply install the plugin above; the installer leaves any existing DSH plugin untouched.
 
 ## Screenshots
 
@@ -209,7 +209,7 @@ See the [plugin README](packages/personalai-dsh/README.md) for configuration and
 
 **Useful next steps**
 
-- Update the DSH plugin marketplace entry to v1.0.0 (tarball and description sync).
+- Update the DSH plugin marketplace entry to v1.0.1 (tarball and description sync).
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and whole-vault rollback; incremental plaintext Markdown import is supported.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.
