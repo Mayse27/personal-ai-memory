@@ -219,7 +219,7 @@ Core 通过 stdio 上的换行分隔 JSON-RPC 2.0 暴露十一个面向代理的
 
 **接下来的有用步骤**
 
-- 跟进 DSH 插件市场条目切到版本无关的 `releases/latest/download/personalai-dsh.tgz`（由上游审核合并）；以后每个稳定版发布都核对线上目录和下载包，别只更新 GitHub Release。
+- DSH 插件市场条目固定到具体版本的不可变包地址（当前 `v1.0.2`，由上游审核合并）；以后每个稳定版同时更新条目、核对线上目录与下载包，不再用可变的 `releases/latest/download/personalai-dsh.tgz` 做安装地址。
 - 补完 Codex / Claude Code / Antigravity 的端到端记忆体验验收：MCP 连接、工具列表和首轮握手已核对，界面里的写入、审阅与召回体验还要逐项走通。
 - 加密备份/恢复与整库回滚；明文 Markdown 回填已支持增量导入。
 - 带冲突审阅的加密跨设备同步；永远不暴露明文索引。

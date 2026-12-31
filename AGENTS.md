@@ -8,7 +8,7 @@
 - 改已有文件、配置或正式记忆库前先备份。备份放 `backups/` 或 `target/` 的新目录，保留旧备份，删除前先问主人。正式库备份优先用 SQLite online backup API，别在插件运行时直接拷 `vault.db`。
 - 不打印、不提交 `.dsh-agent.token`、恢复密钥、GitHub token。凭据从本机本地存储读取，只在进程内使用。
 - 主人的正式库在 `%LOCALAPPDATA%\PersonalAI\vault`。修改插件源码、测试独立样本和给主人正式库写记录是三件事；只有主人明确说“记住 / 记一下”或明确要求改库时才动正式库。
-- 主人已验收的版本、`target/` 下旧构建和 `backups/` 都别清。发版要重建同版本时另开本地输出目录。
+- 主人已验收的版本、`target/` 下旧构建和 `backups/` 都别清。本地可以另开输出目录重建同版本做验证，但那份只能留在本地，不能再发布或替换线上资产。
 
 ## 代码地图
 
@@ -85,15 +85,21 @@ cp -f target/release/personalai.exe packages/personalai-dsh/bin/personalai-core.
 4. **隔离安装验收**：新安装器用 `--silent --app-dir=<临时>\app --home-dir=<临时>\home --desktop-dir=<临时>\desktop --start-menu-dir=<临时>\start --no-clients --no-shortcuts` 跑在 `target/` 的全新 sandbox，检查退出码、`app/install-result.json` 的 `ok` 与 `version`，再把装出来的 `personalai-core.exe`、`personalai-notebook.exe` SHA-256 对回 `target/release`。不要装到主人正在用的 `%LOCALAPPDATA%\PersonalAI` 做测试。
 5. **清单与说明**：给 `personalai-dsh.tgz`、`PersonalAI-Setup-<版本>.exe` 生成对应 `.sha256` 和 `SHA256SUMS.txt`（SHA-256 小写、两空格、文件名）。同一目录写 `RELEASE_NOTES.md`。旧备份不覆写。
 
-## 发版与同版本重建
+## 发版：版本与资产只增不改
 
+2026-12-31 踩过的坑：profile 里 `personalai-dsh` 的依赖是 `releases/latest/download/personalai-dsh.tgz`，v1.0.2 上线后这个 URL 的字节变了，锁里却还是 v1.0.1 的 sha512。之后更新任何插件，pnpm 校验整份依赖都会报 `ERR_PNPM_TARBALL_INTEGRITY` 并整轮回滚，任务列表里的报错就全都指向我们的仓库。根子是把可变的 `/latest/` 当已安装依赖的版本，再叠加了线上资产被重新上传。
+
+- **版本和资产只增不改。** 已上传或公开过的 tag、Release、任何资产（含 `.sha256` 和版本无关的 `personalai-dsh.tgz`）都不删除、不重传、不覆盖；不改指已有 tag，不对 tag 做 force push。改一行文档或换一个二进制，也要升新版本号、建新 tag、开新 Release。历史里的同版本重建做法停止使用，旧记录只当历史看。
+- **发版前先查远端同名版本。** 先看 `git ls-remote origin main refs/tags/<tag>` 和 GitHub API 的 `releases/tags/<tag>`；版本或 Release 已存在，就停下来升版本，不走“删旧资产再上传”。发布脚本只能新建当前版本，不能包含删除或覆盖已有 Release 资产的步骤。
+- **新版本走正常发布路径。** 核对 Cargo、插件、安装器、市场条目的版本号一致且比线上新，完成构建和校验后提交、push `main`、在新提交上建 tag、push tag、创建新 Release 并上传完整资产。发布后核对 API `digest`、`size`，公开 URL 下载回来的包必须与本地产物同哈希。现有 Release 的说明和资产不原地重做；发现包有问题就修代码、升下一版。
+- **安装固定到不可变版本 URL。** 本机和已部署 profile 的依赖写 `https://github.com/Mayse27/personal-ai-memory/releases/download/v<版本>/personalai-dsh.tgz`，锁里的 integrity 对应这个具体版本，不把 `/latest/` 当已安装依赖。升级我们的插件是显式把依赖换到新版本 URL 并更新锁，不靠宿主重解 `/latest/`。市场新装同样固定到具体版本；`/releases/latest` 只供人打开页面手动挑选，不用于任何包安装地址。
+- **改本机 profile 前先备份。** 至少备份 `package.json`、`pnpm-lock.yaml`、`node_modules/.pnpm/lock.yaml`、`node_modules/.modules.yaml` 和已装插件目录。改完核对根锁与虚拟存储锁一致、公开包的实际 sha512 与锁一致；再在隔离副本里用同版本 pnpm 走一次别的插件升级（`--config.autoInstallPeers=false --config.excludeLinksFromLockfile=false`，可加 `--lockfile-only`），退出 0 才算过。别为了验证在正在用的 profile 里实际升级无关插件。
 - 先读状态和凭据检查点：`git status --short`、`git diff --stat`、`git fetch origin main --tags`、`git ls-remote origin main refs/tags/<tag>`。只 add 本次跟踪的源码/文档/二进制；`.bak-*`、临时 `CON`、`target/`、`backups/` 不入库。
-- 新版本：提交后正常 push main、创建 tag、建 Release。已有版本重建（仅主人授权时）：新提交 → push main → `git tag -fa <tag> -m <说明> <新提交>` → `git push --force-with-lease=refs/tags/<tag>:<远端旧tag对象> origin refs/tags/<tag>`，更新 `main` 本身不 force。
 - GitHub API 令牌在本机 `~/.git-credentials` 的 URL **password** 里，不在 username；URL 解码后作 `Authorization: Bearer <token>`，绝不回显。GitHub Release 资产五件套：两个主文件、两个单独 `.sha256`、`SHA256SUMS.txt`。
-- 更新已有 Release：`PATCH /repos/Mayse27/personal-ai-memory/releases/{id}` 更新 body；逐个 `DELETE .../releases/assets/{asset_id}` 旧资产，再向 `upload_url` 的模板（去掉 `{?name,label}`）`?name=<URL 编码文件名>` POST 新文件。上传前确认本地新产物已过校验；上传后以 API `digest`、`size` 核对，并实际 GET 公开 `browser_download_url` 重新算哈希。不要重复 POST 已成功的上传，也别在发布中途因打印字段失败就重跑整段删除上传脚本。
+- 新 Release 上传前确认本地新产物已过校验；向 `upload_url` 的模板（去掉 `{?name,label}`）`?name=<URL 编码文件名>` POST。上传后以 API `digest`、`size` 核对，并实际 GET 公开 `browser_download_url` 重新算哈希。不要重复 POST 已成功的上传；遇到中途失败先查远端已有资产，只补缺失的文件，绝不删除或覆盖已上传的资产。
 - Release API JSON 用 `draft`、`prerelease`、`uploaded`、`digest` 等字段判断，不要假设有 `state`。历史资产名和 Release ID 随版本变，以 API 返回为准。
-- **插件市场与 GitHub 同步**：每次 GitHub 稳定发版都要核对 awesome-dsh-plugin 的收录条目，不能只发 GitHub Release。市场安装地址固定用 `https://github.com/Mayse27/personal-ai-memory/releases/latest/download/personalai-dsh.tgz`，版本无关的 `personalai-dsh.tgz` 资产必须随每个稳定 Release 上传，且不要标成 prerelease。`docs/marketplace/personalai-dsh-entry.yml` 与 awesome 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源；若线上条目仍钉住旧 tag，就提 PR 改到上述 latest 地址并跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上目录和下载包版本。
-- v1.0.1 重建版：提交 `0326bc2`，同版本 Release `504850208`，旧产物备份 `target/release-v101-final`，新产物 `target/release-v101-explicit-confirmed`。这些是历史记录，不是每次发版都复用的固定值。
+- **插件市场与 GitHub 同步**：市场的 `tarball` 必须钉到该版本不可变的 `https://github.com/Mayse27/personal-ai-memory/releases/download/v<版本>/personalai-dsh.tgz`，不得写 `/releases/latest/`；当前固定 `v1.0.2`。版本无关的 `personalai-dsh.tgz` 只留作历史兼容，不再作为市场或已安装依赖的地址。每次 GitHub 稳定发版都要把 `docs/marketplace/personalai-dsh-entry.yml` 改到新版本 URL，并与 awesome-dsh-plugin 的 `data/plugins/Mayse27__personal-ai-memory--packages-personalai-dsh.yml` 保持同源，提 PR 跟进合并。上游合并后站点与目录需重建，不能把本仓库改了或 PR 开了当成市场已生效；发版验收要实际检查线上条目是具体版本 URL、下载包版本与 SHA-256 和该版本 Release 一致。
+- v1.0.1 重建版和 v1.0.2 的同版本重传都是历史记录，只用于追溯，不照着再做。
 
 ## 给本机正式库写一条已确认工作笔记
 
