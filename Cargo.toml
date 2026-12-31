@@ -1,8 +1,8 @@
 [package]
 name = "personalai"
-version = "0.0.1-m0"
+version = "1.0.0"
 edition = "2024"
-description = "Personal AI M0 prototype: encrypted single-store memory core with in-memory FTS5"
+description = "Personal AI: local encrypted memory core for AI agents, with in-memory FTS5"
 license = "MIT"
 
 [lib]

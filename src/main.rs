@@ -31,12 +31,18 @@ fn main() {
         "init" => (|| {
             let dir = args.get(1).ok_or("usage: personalai init <dir>")?;
             let key = match std::env::var("PAI_MASTER_KEY") { Ok(h) => MasterKey::from_hex(&h)?, Err(_) => MasterKey::generate() };
-            let (v, _recovery) = Vault::create(Path::new(dir), Some(key.clone()))?;
+            let (v, recovery) = Vault::create(Path::new(dir), Some(key.clone()))?;
             let blob = dpapi::protect(&key.0)?;
             fs::write(Path::new(dir).join("key.dpapi"), blob).map_err(|x| format!("write key.dpapi: {x}"))?;
             println!("vault created: {}", v.dir.join("vault.db").display());
             println!("vault_id: {}", v.vault_id);
             println!("DPAPI key protector: key.dpapi (CurrentUser). This is per-user at-rest protection, not isolation from malware running as this user.");
+            // The recovery key is the ONLY way back in if this Windows account,
+            // its DPAPI key or the machine itself is lost. Show it once, here,
+            // so the owner can write it down by hand; never persist it next to
+            // the vault or in logs.
+            println!("recovery_key: {recovery}");
+            println!("请立即把这串恢复密钥手抄到离线的地方或密码管理器里，只显示这一次。Windows 账号损坏、重装系统或换电脑后，vault.db 和 key.dpapi 都解不开，只有它能重新打开记忆库；谁拿到它都能解密记忆库，别存在这台电脑上，也别发给任何人。");
             Ok(())
         })(),
         "add-agent" => (|| {
@@ -50,13 +56,46 @@ fn main() {
             println!("AGENT TOKEN (shown once, give only to that agent via its config):\n{token}");
             Ok(())
         })(),
+        "list-agents" => (|| {
+            let dir = args.get(1).ok_or("usage: personalai list-agents <dir>")?;
+            let v = open(dir)?;
+            println!("{}", serde_json::to_string_pretty(&v.list_agents()?).map_err(|x| x.to_string())?);
+            Ok(())
+        })(),
+        "recovery-key" => (|| {
+            // Owner-only: derives the same PAI1 key from the master key that
+            // key.dpapi unlocks for this Windows account. Used once by the
+            // plugin to remind owners whose vault predates the first-run notice.
+            let dir = args.get(1).ok_or("usage: personalai recovery-key <dir>")?;
+            let key = unlock(Path::new(dir))?;
+            let _ = Vault::open(Path::new(dir), &key)?;
+            println!("recovery_key: {}", crypto::encode_recovery_key(&key));
+            Ok(())
+        })(),
+        "revoke-agent" => (|| {
+            let dir = args.get(1).ok_or("usage: personalai revoke-agent <dir> <agent_id>")?;
+            let id = args.get(2).ok_or("agent id missing")?;
+            let mut v = open(dir)?;
+            v.revoke_agent(id)?;
+            println!("agent {id} revoked; its token no longer works.");
+            Ok(())
+        })(),
+        "rotate-agent-token" => (|| {
+            let dir = args.get(1).ok_or("usage: personalai rotate-agent-token <dir> <agent_id>")?;
+            let id = args.get(2).ok_or("agent id missing")?;
+            let mut v = open(dir)?;
+            let token = v.rotate_agent_token(id)?;
+            println!("agent {id} rotated; the previous token no longer works.");
+            println!("AGENT TOKEN (shown once, give only to that agent via its config):\n{token}");
+            Ok(())
+        })(),
         "serve" => (|| {
             let dir = args.get(1).cloned().or_else(|| std::env::var("PAI_VAULT").ok()).ok_or("usage: personalai serve <dir> [--token T]")?;
             let token = token_from(&args)?;
             let _ = &token;
             let mut v = open(&dir)?;
-            let agent = v.authenticate(&token)?;
-            personalai::mcp::serve(&mut v, &agent)
+            let _ = v.authenticate(&token)?;
+            personalai::mcp::serve(&mut v, &token)
         })(),
         "propose" => (|| {
             let dir = args.get(1).ok_or("usage: personalai propose <dir> --token T  (ProposalIn JSON on stdin or '<json>')")?;

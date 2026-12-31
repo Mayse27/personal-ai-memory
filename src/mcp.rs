@@ -148,7 +148,10 @@ pub fn handle_message(v: &mut Vault, agent: &Agent, msg: &Value) -> Option<Value
     }
 }
 
-pub fn serve(v: &mut Vault, agent: &Agent) -> Result<(), String> {
+/// Long-lived stdio bridge. The agent token is re-checked on every message so a
+/// revoked agent or a rotated token stops working immediately, without waiting
+/// for this process to be restarted.
+pub fn serve(v: &mut Vault, token: &str) -> Result<(), String> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
@@ -156,7 +159,16 @@ pub fn serve(v: &mut Vault, agent: &Agent) -> Result<(), String> {
         let line = line.map_err(|x| x.to_string())?;
         if line.trim().is_empty() { continue; }
         let msg: Value = match serde_json::from_str(&line) { Ok(x) => x, Err(e) => { let _ = writeln!(out, "{}", json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":e.to_string()}})); let _ = out.flush(); continue; } };
-        if let Some(resp) = handle_message(v, agent, &msg) {
+        let agent = match v.authenticate(token) {
+            Ok(a) => a,
+            Err(e) => {
+                let id = msg.get("id").cloned().unwrap_or(Value::Null);
+                writeln!(out, "{}", json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":e}})).map_err(|x| x.to_string())?;
+                out.flush().map_err(|x| x.to_string())?;
+                continue;
+            }
+        };
+        if let Some(resp) = handle_message(v, &agent, &msg) {
             writeln!(out, "{}", resp).map_err(|x| x.to_string())?;
             out.flush().map_err(|x| x.to_string())?;
         }

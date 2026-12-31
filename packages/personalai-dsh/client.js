@@ -1073,6 +1073,40 @@ window.__ModuleLoader__.load({
   }
 }
 
+/* One-time recovery-key reminder shown on top of the notebook. */
+.pai-recovery {
+  margin-top: 14px;
+  padding: 18px 20px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 158, 11, .42);
+  background:
+    radial-gradient(420px 160px at 0 0, rgba(245, 158, 11, .14), transparent 70%),
+    var(--pai-layer, #ffffff);
+  box-shadow: 0 12px 30px -26px rgba(160, 94, 10, .55);
+}
+.pai-recovery-head { display: flex; align-items: flex-start; gap: 12px; }
+.pai-recovery-icon {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--pai-amber); background: rgba(245, 158, 11, .14);
+}
+.pai-recovery-title { margin: 0; font-size: 16.5px; font-weight: 760; letter-spacing: -.01em; color: var(--pai-text); }
+.pai-recovery-desc { margin: 5px 0 0; color: var(--pai-text2); font-size: 13.4px; line-height: 1.62; }
+.pai-recovery-key {
+  margin: 13px 0 0; padding: 12px 14px; border-radius: 11px;
+  border: 1px dashed rgba(245, 158, 11, .55); background: rgba(245, 158, 11, .07);
+  font-family: ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
+  font-size: 14px; font-weight: 650; letter-spacing: .045em; line-height: 1.5;
+  color: var(--pai-text); word-break: break-all; user-select: all; -webkit-user-select: all;
+}
+.pai-recovery-hint { margin: 9px 0 0; color: var(--pai-text3); font-size: 12.6px; line-height: 1.6; }
+.pai-recovery-error { margin-top: 9px; color: var(--pai-rose); font-size: 12.8px; }
+.pai-recovery-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 13px; }
+@media (max-width: 560px) {
+  .pai-recovery { padding: 15px 14px 13px; }
+  .pai-recovery-key { font-size: 12.6px; letter-spacing: .02em; }
+}
+
 `;
 
     if (typeof document !== 'undefined') {
@@ -1772,6 +1806,27 @@ window.__ModuleLoader__.load({
                 h(ToggleSwitch, { checked: s.autoExtractInChat === true, disabled: chatDisabled, label: '自动提炼结果在对话里提醒的开关', onChange: (value) => onToggle('autoExtractInChat', value) }))))));
     }
 
+    // Shown at the top of the notebook until the owner confirms the recovery
+    // key has been written down somewhere offline. The key is only handed out
+    // while the pending notice exists; confirming deletes it on the plugin side.
+    function RecoveryKeyCard({ state, busy, copied, error, onCopy, onAck }) {
+      if (!state || !state.pending || !state.key) return null;
+      return h('section', { className: 'pai-recovery', role: 'alert', 'aria-label': '请保存恢复密钥' },
+        h('div', { className: 'pai-recovery-head' },
+          h('div', { className: 'pai-recovery-icon' }, h(Icon, { name: 'shield', size: 22 })),
+          h('div', { style: { minWidth: 0 } },
+            h('h2', { className: 'pai-recovery-title' }, '先别关——把这串恢复密钥收好'),
+            h('p', { className: 'pai-recovery-desc' }, '记忆库用你这台 Windows 账号加密保护。哪天 Windows 账号损坏、重装系统或换了电脑，本地密钥就解不开，里面的记忆会全部丢失；只有这串恢复密钥能把它们重新打开。'))),
+        h('div', { className: 'pai-recovery-key', 'aria-label': '恢复密钥' }, state.key),
+        h('p', { className: 'pai-recovery-hint' }, '它只在这里显示这一次。请现在手抄到纸上或存进离线密码管理器，别留在这台电脑上；谁拿到它都能解密你的记忆库。'),
+        error ? h('div', { className: 'pai-recovery-error', role: 'alert' }, error) : null,
+        h('div', { className: 'pai-recovery-actions' },
+          h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: onCopy },
+            h(Icon, { name: copied ? 'check' : 'save', size: 14 }), copied ? '已复制' : '复制密钥'),
+          h('button', { type: 'button', className: 'pai-btn pai-btn-primary', disabled: busy, onClick: onAck },
+            busy ? '正在记下…' : '我已抄好，保存到安全位置')));
+    }
+
     function App() {
       const [data, setData] = useState(null);
       const [loading, setLoading] = useState(true);
@@ -1802,6 +1857,10 @@ window.__ModuleLoader__.load({
       const [settingsLoading, setSettingsLoading] = useState(false);
       const [settingsBusy, setSettingsBusy] = useState(false);
       const [settingsError, setSettingsError] = useState('');
+      const [recovery, setRecovery] = useState(null);
+      const [recoveryBusy, setRecoveryBusy] = useState(false);
+      const [recoveryCopied, setRecoveryCopied] = useState(false);
+      const [recoveryError, setRecoveryError] = useState('');
       const busyRef = useRef(false);
       const aliveRef = useRef(true);
       const quietTickRef = useRef(false);
@@ -1858,6 +1917,35 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => setNotice(null), 6500);
         return () => clearTimeout(timer);
       }, [notice]);
+
+      useEffect(() => {
+        let alive = true;
+        api('/recovery').then((r) => { if (alive) setRecovery(r); }).catch(() => { /* reminder is best-effort; the panel still works */ });
+        return () => { alive = false; };
+      }, []);
+
+      async function copyRecoveryKey() {
+        try {
+          await navigator.clipboard.writeText(recovery?.key || '');
+          setRecoveryCopied(true);
+          setTimeout(() => setRecoveryCopied(false), 2500);
+        } catch (e) {
+          setRecoveryError('没能自动复制，请手动选中上面这串密钥抄下来。');
+        }
+      }
+
+      async function acknowledgeRecovery() {
+        if (recoveryBusy) return;
+        setRecoveryBusy(true);
+        setRecoveryError('');
+        try {
+          setRecovery(await api('/recovery/ack', { method: 'POST', body: {} }));
+        } catch (e) {
+          setRecoveryError(e.message || String(e));
+        } finally {
+          setRecoveryBusy(false);
+        }
+      }
 
       useEffect(() => {
         if (tab === 'settings') loadSettings(false);
@@ -2128,6 +2216,7 @@ window.__ModuleLoader__.load({
       if (loading && !data) {
         return h('div', { className: 'pai-root' },
           h(Hero, { data: null }),
+          h(RecoveryKeyCard, { state: recovery, busy: recoveryBusy, copied: recoveryCopied, error: recoveryError, onCopy: copyRecoveryKey, onAck: acknowledgeRecovery }),
           h('div', { className: 'pai-loadcard', style: { marginTop: 14 } },
             h('div', { className: 'pai-loader', 'aria-hidden': 'true' }),
             h('div', { className: 'pai-loadcard-title' }, '正在打开加密记忆库…'),
@@ -2136,6 +2225,7 @@ window.__ModuleLoader__.load({
       if (!data) {
         return h('div', { className: 'pai-root' },
           h(Hero, { data: null }),
+          h(RecoveryKeyCard, { state: recovery, busy: recoveryBusy, copied: recoveryCopied, error: recoveryError, onCopy: copyRecoveryKey, onAck: acknowledgeRecovery }),
           h('div', { className: 'pai-loadcard', style: { marginTop: 14 } },
             h('div', { className: 'pai-empty-icon pai-bg-rose', style: { marginBottom: 0 } }, h(Icon, { name: 'alert', size: 22 })),
             h('div', { className: 'pai-loadcard-title' }, '记忆库暂时打不开'),
@@ -2158,6 +2248,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'pai-root' },
         h(Hero, { data }),
+        h(RecoveryKeyCard, { state: recovery, busy: recoveryBusy, copied: recoveryCopied, error: recoveryError, onCopy: copyRecoveryKey, onAck: acknowledgeRecovery }),
         notice ? h('div', { className: `pai-notice pai-notice-${notice.kind}`, role: notice.kind === 'error' ? 'alert' : 'status' },
           h(Icon, { name: notice.kind === 'error' ? 'alert' : 'checkCircle', size: 15 }),
           h('span', null, notice.text)) : null,

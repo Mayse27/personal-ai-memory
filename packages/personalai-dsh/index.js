@@ -467,14 +467,42 @@ function sameOrigin(req) {
  * Existing vaults are opened as-is, and an explicitly configured token wins.
  */
 function localDshToken(corePath, vaultDir, tokenPath, log) {
-  try {
-    const saved = readFileSync(tokenPath, 'utf8').trim();
-    if (/^[0-9a-f]{32,128}$/i.test(saved)) return saved;
-  } catch { /* first start or an explicitly configured token */ }
+  const pendingPath = path.join(vaultDir, 'recovery-key.pending');
+  const ackPath = path.join(vaultDir, 'recovery-key.ack');
   const run = (args) => spawnSync(corePath, args, {
     windowsHide: true, encoding: 'utf8', timeout: 30000, env: process.env,
   });
+  // Stage the recovery key for the one-time reminder. Core prints it as
+  // `recovery_key: PAI1-...`; the pending file is removed as soon as the owner
+  // confirms they wrote it down, and the ack marker keeps it from coming back.
+  const stageNotice = (stdout) => {
+    const rk = /^recovery_key:\s*(\S+)\s*$/mi.exec(String(stdout || ''));
+    if (!rk) return false;
+    try {
+      writeFileSync(pendingPath, `${rk[1]}\n`, { encoding: 'utf8', mode: 0o600 });
+      return true;
+    } catch (error) {
+      log?.warn?.(`[personalai-dsh] could not stage the one-time recovery notice: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  };
   const dbPath = path.join(vaultDir, 'vault.db');
+  try {
+    const saved = readFileSync(tokenPath, 'utf8').trim();
+    if (/^[0-9a-f]{32,128}$/i.test(saved)) {
+      // Existing install: the vault may predate the one-time notice, so ask
+      // Core for its recovery key once (this Windows account unlocks DPAPI).
+      if (!existsSync(pendingPath) && !existsSync(ackPath) && existsSync(dbPath)) {
+        const rk = run(['recovery-key', vaultDir]);
+        if (rk.status === 0) {
+          if (!stageNotice(rk.stdout)) log?.warn?.('[personalai-dsh] recovery key was not readable from core output');
+        } else {
+          log?.warn?.(`[personalai-dsh] could not read the recovery key for the first reminder: ${String(rk.stderr || rk.stdout || rk.error || '').trim().slice(0, 300)}`);
+        }
+      }
+      return saved;
+    }
+  } catch { /* first start or an explicitly configured token */ }
   if (!existsSync(dbPath)) {
     if (existsSync(vaultDir) && readdirSync(vaultDir).length > 0) {
       log?.warn?.('[personalai-dsh] vault directory is non-empty but has no vault.db; refusing to initialise over it');
@@ -485,6 +513,11 @@ function localDshToken(corePath, vaultDir, tokenPath, log) {
     if (init.status !== 0) {
       log?.warn?.(`[personalai-dsh] vault setup failed: ${String(init.stderr || init.stdout || init.error || '').trim().slice(0, 500)}`);
       return '';
+    }
+    // Core prints the recovery key exactly once, right after creating a vault.
+    // Stage it so the notebook panel can ask the owner to write it down.
+    if (!stageNotice(init.stdout)) {
+      log?.warn?.('[personalai-dsh] recovery key was not readable from core setup output');
     }
   }
   let added = run(['add-agent', vaultDir, 'dsh-plugin', 'work,personal']);
@@ -540,6 +573,17 @@ export function apply(ctx, config = {}) {
     ? localDshToken(corePath, vaultDir, path.join(vaultDir, '.dsh-agent.token'), ctx.logger)
     : '';
   if (!agentToken && provisioned) agentToken = provisioned;
+  const recoveryPendingPath = path.join(vaultDir, 'recovery-key.pending');
+  const recoveryAckPath = path.join(vaultDir, 'recovery-key.ack');
+  function recoveryStatus() {
+    try {
+      if (existsSync(recoveryPendingPath)) {
+        const key = readFileSync(recoveryPendingPath, 'utf8').trim();
+        if (/^PAI1-[0-9A-HJKMNP-TV-Z-]{10,}$/i.test(key)) return { ok: true, pending: true, key };
+      }
+    } catch { /* unreadable or already acknowledged: nothing to remind */ }
+    return { ok: true, pending: false, key: null };
+  }
   const autoRecall = autoRecallRequested && Boolean(agentToken) && typeof ctx.on === 'function';
   const recallDiagnostics = {
     enabled: autoRecall,
@@ -1116,9 +1160,24 @@ export function apply(ctx, config = {}) {
     let sub = url.pathname;
     if (sub === ROUTE) sub = '/';
     else if (sub.startsWith(`${ROUTE}/`)) sub = sub.slice(ROUTE.length);
+    // Every route, GET included, only answers same-origin callers. Requests
+    // without an Origin header (local tools, curl) stay allowed as before.
+    if (!sameOrigin(req)) throw httpError(403, '不接受跨站请求');
 
     if (method === 'GET' && sub === '/overview') {
       sendJson(res, 200, await overview(url.searchParams.get('quick') === '1'));
+      return;
+    }
+    if (method === 'GET' && sub === '/recovery') {
+      // The one-time recovery key is only handed out while its pending notice
+      // exists; after the owner acknowledges, nothing is left to read.
+      sendJson(res, 200, recoveryStatus());
+      return;
+    }
+    if (method === 'POST' && sub === '/recovery/ack') {
+      try { writeFileSync(recoveryAckPath, `${new Date().toISOString()}\n`, 'utf8'); } catch { /* pending removal below still hides it for this session */ }
+      try { rmSync(recoveryPendingPath, { force: true }); } catch { /* already gone */ }
+      sendJson(res, 200, recoveryStatus());
       return;
     }
     if (method === 'GET' && sub === '/recall-status') {
@@ -1189,7 +1248,7 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, await ownerMutation({ cmd: [`owner-${verb}`, vaultDir, id] }));
       return;
     }
-    if (['/overview', '/recall-status', '/extract-status', '/settings', '/settings/model/download', '/decide', '/export', '/import/preview', '/import/commit', '/owner-add', '/owner-update', '/owner-trash', '/owner-restore', '/owner-purge'].includes(sub)) throw httpError(405, '不支持的请求方法');
+    if (['/overview', '/recovery', '/recovery/ack', '/recall-status', '/extract-status', '/settings', '/settings/model/download', '/decide', '/export', '/import/preview', '/import/commit', '/owner-add', '/owner-update', '/owner-trash', '/owner-restore', '/owner-purge'].includes(sub)) throw httpError(405, '不支持的请求方法');
     throw httpError(404, '没有这个接口');
   }
 

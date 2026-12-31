@@ -104,6 +104,14 @@ fn default_sensitivity() -> String { "personal".to_string() }
 #[derive(Clone, Debug)]
 pub struct Agent { pub id: String, pub allowed: Vec<String> }
 
+/// Owner-facing view of a registered agent. Never carries the token or its hash.
+#[derive(Clone, Debug, Serialize)]
+pub struct AgentInfo {
+    pub id: String,
+    pub allowed: Vec<String>,
+    pub created_at: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SearchHit {
     pub id: String,
@@ -385,6 +393,55 @@ impl Vault {
         let res = (|| -> Result<(), String> {
             e(self.conn.execute("INSERT INTO agents(id,token_hash,allowed,created_at) VALUES(?1,?2,?3,?4)", params![id, th, allowed.join(","), ts]))?;
             self.audit("owner", "agent.added", id, "allowed=explicit_list")?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => { if let Err(x) = self.conn.execute_batch("COMMIT") { let _ = self.conn.execute_batch("ROLLBACK"); return Err(x.to_string()); } }
+            Err(x) => { let _ = self.conn.execute_batch("ROLLBACK"); return Err(x); }
+        }
+        Ok(token)
+    }
+
+    /// List registered agents (owner only). Token material is never returned.
+    pub fn list_agents(&self) -> Result<Vec<AgentInfo>, String> {
+        let mut stmt = e(self.conn.prepare("SELECT id, allowed, created_at FROM agents ORDER BY created_at, id"))?;
+        let rows = e(stmt.query_map([], |r| {
+            let id: String = r.get(0)?;
+            let allowed: String = r.get(1)?;
+            let created_at: String = r.get(2)?;
+            Ok(AgentInfo { id, allowed: allowed.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect(), created_at })
+        }))?;
+        let mut out = Vec::new();
+        for row in rows { out.push(e(row)?); }
+        Ok(out)
+    }
+
+    /// Revoke one agent. Only that agent's token stops working; other agents keep theirs.
+    pub fn revoke_agent(&mut self, id: &str) -> Result<(), String> {
+        e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
+        let res = (|| -> Result<(), String> {
+            let changed = e(self.conn.execute("DELETE FROM agents WHERE id=?1", params![id]))?;
+            if changed == 0 { return Err(format!("agent {id} not found")); }
+            self.audit("owner", "agent.revoked", id, "")?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => { if let Err(x) = self.conn.execute_batch("COMMIT") { let _ = self.conn.execute_batch("ROLLBACK"); return Err(x.to_string()); } }
+            Err(x) => { let _ = self.conn.execute_batch("ROLLBACK"); return Err(x); }
+        }
+        Ok(())
+    }
+
+    /// Replace one agent's token. The old token stops working immediately; other
+    /// agents are untouched. The new token is returned once and only its hash is stored.
+    pub fn rotate_agent_token(&mut self, id: &str) -> Result<String, String> {
+        let token = hex::encode(crypto::random_bytes(24));
+        let th = self.key.token_hash(token.as_bytes());
+        e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
+        let res = (|| -> Result<(), String> {
+            let changed = e(self.conn.execute("UPDATE agents SET token_hash=?1 WHERE id=?2", params![th, id]))?;
+            if changed == 0 { return Err(format!("agent {id} not found")); }
+            self.audit("owner", "agent.token_rotated", id, "")?;
             Ok(())
         })();
         match res {
