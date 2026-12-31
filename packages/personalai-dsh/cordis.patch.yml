@@ -5,5 +5,5 @@
         demo: false
         autoRecall: true
         autoExtract: false
-        recallBudget: 6000
+        recallBudget: 4000
         agentToken: ''

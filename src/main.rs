@@ -168,7 +168,7 @@ fn main() {
             let dir = args.get(1).ok_or("usage: personalai recall <dir> --token T --query <text> [--budget N] [--project P] [--category C]")?;
             let token = token_from(&args)?;
             let mut query: Option<String> = None;
-            let mut budget: usize = 6000;
+            let mut budget: usize = 2000;
             let mut project: Option<String> = None;
             let mut category: Option<String> = None;
             let mut i = 2usize;

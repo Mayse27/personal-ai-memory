@@ -1,6 +1,6 @@
 {
   "name": "personalai-dsh",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "description": "Personal AI 小本本 for DSH — AI 记得住，你管得住：本地加密长期记忆、自动召回与按需下载的离线语义搜索；后台提炼默认关闭，只提交待你确认的提案。",
   "license": "MIT",

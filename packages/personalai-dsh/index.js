@@ -581,7 +581,7 @@ export function apply(ctx, config = {}) {
     }
   } catch { /* first run or old install: use safe defaults */ }
   let agentToken = typeof cfg.agentToken === 'string' ? cfg.agentToken.trim() : '';
-  const configuredBudget = Number.isInteger(cfg.recallBudget) ? cfg.recallBudget : 6000;
+  const configuredBudget = Number.isInteger(cfg.recallBudget) ? cfg.recallBudget : 4000;
   const recallBudget = Math.max(1000, Math.min(48000, configuredBudget));
   const autoRecallRequested = cfg.autoRecall !== false;
   const provisioned = !agentToken && !demo && existsSync(corePath)
@@ -791,8 +791,9 @@ export function apply(ctx, config = {}) {
           query_expanded: recallQuery.expanded,
           epoch: pack.epoch,
           used_chars: pack.used_chars,
-          core_items: pack.core_items,
-          relevant_items: pack.relevant_items,
+          max_items: pack.max_items,
+          max_item_chars: pack.max_item_chars,
+          skipped: pack.engine === 'skipped-low-signal',
           omitted_items: pack.omitted_items,
           truncated_items: pack.truncated_items,
           engine: pack.engine,

@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 pub const MODEL_DIR_NAME: &str = "blink-multilingual-64M-int8";
 const MAX_DOC_CHARS: usize = 4000;
 const MAX_QUERY_CHARS: usize = 500;
-const QUERY_PREFIX: &str = "为以下问题找出最相关的记忆：";
 
 pub struct SemanticIndex {
     dir: Option<PathBuf>,
@@ -107,11 +106,13 @@ impl SemanticIndex {
     }
 
     fn query_vector(&self, query: &str) -> Result<Vec<f32>, String> {
-        let mut text: String = query.trim().chars().take(MAX_QUERY_CHARS).collect();
+        let text: String = query.trim().chars().take(MAX_QUERY_CHARS).collect();
         if text.is_empty() {
             return Err("empty query".into());
         }
-        text = format!("{QUERY_PREFIX}{text}");
+        // Encode the query as typed. The old instruction-style prefix made
+        // generic architecture notes look similar to casual chatter; raw
+        // queries on the installed static model separate those cases cleanly.
         Ok(normalize(
             self.model.as_ref().expect("loaded").encode_single(&text),
         ))
