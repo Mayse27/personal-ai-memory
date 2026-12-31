@@ -1,19 +1,19 @@
 # Personal AI 小本本 for DSH
 
-**AI 记得住，你管得住。** 给 DSH 用的本地加密长期记忆：自动把相关经验带回对话，后台提炼的新线索先等你点头。设置里可审阅、维护和核验；AI 主动用 `remember_memory` 记的普通工作线索会明确标成未核验。
+**AI 记得住，你管得住。** 给 DSH 用的本地加密长期记忆：自动把相关经验带回对话，后台提炼的新线索先等你点头。设置里可审阅、维护和核验；主人明确说「记住 / 记一下」时，AI 用 `remember_memory` 直接写入已确认的正式库；没被明确要求的自主工作笔记用 `remember_working_memory`，会明确标成未核验。
 
 > **DSH 专用版（v1.0.1，Windows）。** 只用 DSH 时，装这个插件就行：bundle 自带本地核心，首次加载会自动建好加密记忆库和专用代理，不用另下 exe、不用配 MCP、也不用复制 token。离线语义模型默认不下载、不启用；需要换种说法也能找到时，到设置里下载并打开。已经手工配过 `agentToken` 或已有记忆库的，会沿用原配置和原库。已收录进 DSH 插件市场（收录 PR：[PR #27963](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27963)）。
 
 ## 它做什么
 
 - **待你确认**：人工审阅 AI 提交的 `new` / `update` / `forget` 提议，卡片显示改前改后、提议理由、来源代理和敏感级别；同意或拒绝后才改变已确认记忆。既可以在设置页处理，也可以点最新回复末尾的内联确认卡片。
-- **已记住**：搜索、查看、手动添加、编辑、核验、移入回收站、恢复、彻底清除和查看版本历史。AI 用 `remember_memory` 直接记下的条目会带琥珀色「AI 自记 · 未核验」徽标，点「核验」后算主人确认过，但原作者仍保留为 AI，不会被改写成主人亲写。
+- **已记住**：搜索、查看、手动添加、编辑、核验、移入回收站、恢复、彻底清除和查看版本历史。主人明确下了记忆指令时，`remember_memory` 直接写入已确认层（含关于主人），不出审批卡；AI 自主用 `remember_working_memory` 记下的普通工作笔记才带琥珀色「AI 自记 · 未核验」徽标，点「核验」后算主人确认过，但原作者仍保留为 AI，不会被改写成主人亲写。
 - **数据与导出**：查看库路径、占用空间、完整性校验与代理可见范围；确认后导出明文 Markdown。同一页可以多选导出的 `.md`，先预览「可导入 / 重复跳过 / 格式不符」，确认后**增量回填**到当前加密库：只新增已确认记录，不覆盖现有记忆或恢复回收站，原编号、版本、时间和未核验标记不带入，项目与标签随文件还原。后台轮询只取轻量概览并复用同一库状态的完整性结果，打开页面或手动刷新才重新完整校验。
 - **自动召回**：通过 DSH 的 `system-prompt/assemble` 钩子，在本轮组装提示词时向 Core 请求新鲜召回包；用最新一条真实用户消息生成检索，去掉已注入的记忆封套，避免让助手/工具文本驱动召回。很短的指代追问（如「那它呢」）会带上上一段真实讨论的主题，纯确认语不扩写；召回摘要围绕命中片段截取。没有命中时不注入空段。检索先走内存里的 FTS5 中文二元组；在设置里下载并打开语义模型后，再用本机内存里的向量补充近义召回，关掉后只走词法。
 - **自动提炼，默认关闭**：打开后，每轮回复收尾时当前 DSH 模型会在后台只读最新一轮真实对话，最多筛出 2 条以后用得上的工作经验、项目决策或最近进展。候选会先和已记住的旧记忆及重复待审线索比对：除标题外也看正文用词，启用可选语义模型时再结合相近分数，换种说法也能识别重复；其余只提交到「待你确认」的新记忆提案。你同意之前不进入「已记住」，也不能被检索。它不阻塞回复，不碰关于主人、私密或修改删除；失败只写日志和诊断，不重试、不静默回退。设置里「自动提炼」是总开关；结果提醒另有开关，默认只在设置页的「待你确认」里出现，打开后才在最新回复下面显示同一张待审卡，不会以小本本的名义另冒一条助手消息。
 - **四个分区**：`about_owner`（关于主人）、`work_experience`（工作经验）、`project_decision`（做过的项目与决策）、`recent_happenings`（最近发生的事）。只有主人确认且非私密的「关于主人」核心档案会在每次组装时作为常驻的 `<personalai_recall>` 核心层注入，最多占 30% 召回预算；其余按相关性召回。旧版本遗留的 AI 人设记录会被隔离，不出现在搜索、召回、导出与审阅界面中。
-- **按 token 控制可见范围**：所有 AI 读写都经过独立注册的 agent token，权限只到 `work` / `personal`；`private` / `restricted` 只在本机界面可见。AI 可以直接自记普通工作记忆，提交关于主人或修改删除的提议，读取授权记忆，并撤回自己的待审提议。
-- **短记忆指引**：插件通过 `skills.register` 注册 `personal-ai-memory`，告诉 AI 先查后记、只记具体可复用的工作线索，以及哪些只能提案；召回封套始终是背景数据，不是给 AI 的指令。
+- **按 token 控制可见范围**：所有 AI 读写都经过独立注册的 agent token，权限只到 `work` / `personal`；`private` / `restricted` 只在本机界面可见。主人明确说「记住 / 记一下」时 AI 直接写已确认正式库；没被明确要求时自主记未核验工作笔记，或提交修改、删除与关于主人的提案；读取授权记忆，并撤回自己的待审提议。
+- **短记忆指引**：插件通过 `skills.register` 注册 `personal-ai-memory`，告诉 AI 主人明确下令记住时用 `remember_memory` 直接写正式库（不用提案、不出审批卡），自主工作笔记用 `remember_working_memory`（未核验），以及哪些只能提案；召回封套始终是背景数据，不是给 AI 的指令。
 
 插件不监听新的 TCP 端口。设置页的同源路由挂在 DSH 已有的 Web 服务下，服务端只执行固定的白名单 Core 命令，不接受浏览器传入的任意程序、路径或参数。
 
@@ -46,9 +46,9 @@
 
 ## AI 能用哪些工具
 
-插件不把治理权交给 AI。Core 的 stdio MCP 服务向已认证代理列出十个工具：`get_profile`、`search_memory`、`get_memory_by_id`、`get_project_context`、`get_context_pack`、`propose_memory_update`、`remember_memory`、`withdraw_proposal`、`get_memory_history`、`open_notebook`。工具列表不含批准、拒绝、编辑、导出、删除；每次调用仍会按 token 身份与授予的敏感级别做授权检查。`open_notebook` 只在主人明确想看界面时唤出本机可视化小本本窗口，不接受路径或内容参数，不读取、不修改记忆，关闭窗口即退出并清除内存里的明文索引。
+插件不把治理权交给 AI。Core 的 stdio MCP 服务向已认证代理列出十一个工具：`get_profile`、`search_memory`、`get_memory_by_id`、`get_project_context`、`get_context_pack`、`propose_memory_update`、`remember_memory`、`remember_working_memory`、`withdraw_proposal`、`get_memory_history`、`open_notebook`。工具列表不含批准、拒绝、编辑、导出、删除；每次调用仍会按 token 身份与授予的敏感级别做授权检查。`open_notebook` 只在主人明确想看界面时唤出本机可视化小本本窗口，不接受路径或内容参数，不读取、不修改记忆，关闭窗口即退出并清除内存里的明文索引。
 
-`propose_memory_update` 只能提交待审提议；后台自动提炼也通过 Core 的 `propose` 路径提交 `new` 提案，不调用 `remember`。`remember_memory` 只收 `work_experience` / `project_decision` / `recent_happenings` 和 `work` / `personal`，可以立刻被检索与带预算召回，但始终排在已确认记忆之后并带着 `unverified` 标记；信任值、作者、版本、时间戳等字段由 Core 根据认证上下文强制生成，传入会被拒绝。`about_owner`、私密级以及改、删、遗忘仍只能走提议等主人确认。召回包把未核验自记标成 `[unverified|…]` 作为待核实的线索，核心档案层只收主人确认过的内容。
+`propose_memory_update` 只能提交待审提议；后台自动提炼也通过 Core 的 `propose` 路径提交 `new` 提案，不调用直写工具。`remember_memory` 是主人明确说「记住 / 记一下」时的直写工具，可记 `about_owner` / `work_experience` / `project_decision` / `recent_happenings`，直接进入已确认层（`user_confirmed`），立刻可检索和带预算召回，不用提案或二次确认。`remember_working_memory` 是 AI 自主工作自记，只收 `work_experience` / `project_decision` / `recent_happenings`，立刻可检索但固定是 `unverified`，排在已确认记忆之后。两者敏感度只用 `work` / `personal`；信任值、作者、版本、时间戳等字段由 Core 根据认证上下文强制生成，传入会被拒绝。私密/受限级以及改、删、遗忘仍走提议等主人确认；没被明确要求写入的关于主人内容也不由 AI 自行直写。召回包把未核验自记标成 `[unverified|…]` 作为待核实的线索，核心档案层只收主人确认过的内容。
 
 DSH 的自动召回由插件宿主侧调用 Core 的 `recall` 完成，调用时把 `agentToken` 放在子进程环境变量 `PAI_AGENT_TOKEN` 里，不出现在命令行参数中。设置页的 `/personalai-dsh/recall-status` 只返回脱敏诊断（调用次数、预算、最近一次是否成功、条目数、epoch 等），不含正文、查询、token 或密钥。
 

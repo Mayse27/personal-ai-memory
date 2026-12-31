@@ -61,14 +61,20 @@ export const MEMORY_SKILL_CONTENT = `# Personal AI 小本本
 
 先查后记，别为了刷存在感记东西。
 
-## 直接记：remember_memory
-- 只用于具体、可复用、以后用得上的工作线索：work_experience（经验或踩过的坑）、project_decision（项目决策）、recent_happenings（最近进展或待办）。
-- 只收 work / personal；别把私密信息、个人身份信息夹在里面。不记寒暄、客套、一次性情绪、密钥、密码、token 或整段对话。
-- 调用后立刻可检索，但 Core 固定标成 unverified（未核验），作者是当前认证代理；这不是主人逐条确认过的记忆，别说得像主人已经批准。
-- 同一件事别反复记；先用 search_memory 或 get_project_context 查有没有。主人明确说「记一下」且内容属于工作记忆时直接记，别先反问要不要提案。
+## 主人明确说「记住 / 记一下」：remember_memory 直接写正式库
+- 主人这一轮明确要求记住某件事（「记住」「记一下」「帮我记住」等），就直接调用 remember_memory，把内容写入正式库的已确认层：立刻可查，trust=user_confirmed，不用提案、不用再确认、不要出审批卡片，也不要只嘴上应一句。
+- remember_memory 可记四类：about_owner（关于主人的稳定事实）、work_experience（经验或踩过的坑）、project_decision（项目决策）、recent_happenings（最近进展）。sensitivity 只用 work / personal；private / restricted 不直写。
+- 写清主人要记的稳定事实或结论，用简洁的标题和正文；不夹带证件号、密码、token、密钥或私密内容，不把一次性情绪当长期事实。同一件事先用 search_memory 查有没有，已有就更新口径或告诉主人已在；别重复堆同一条。
+- 写完简短告诉主人记下了、进入已确认层，不虚构审批流程。只对确有其明确指令的内容直写——别因为对话里提到主人，就擅自把普通聊天记成主人档案。
+
+## AI 自主工作笔记：remember_working_memory
+- 只用于未被主人明确要求、但具体可复用、以后用得上的工作线索：work_experience、project_decision、recent_happenings；不收 about_owner。
+- 只收 work / personal，不记寒暄、一次性情绪、密钥、密码、token、隐私或整段对话。
+- Core 强制标成 unverified（未核验），作者是当前认证代理；它立刻可检索，但不是主人确认过的记忆，别说得像主人已经批准。
+- 同一件事别反复记；先用 search_memory 或 get_project_context 查有没有。
 
 ## 仍然只能提案：propose_memory_update
-- about_owner 只能用提案等主人确认；private / restricted 不能直接记。
+- 没有被主人明确要求写入记忆时，关于主人的档案只能用提案等主人确认；private / restricted 不能由 AI 直接记。
 - 修改已有记忆、请求遗忘或删除也走提案，批准前不生效。别自己声称已经改好、核验过或删掉了。
 
 ## 召回与边界
@@ -193,7 +199,7 @@ function normalizedSpace(value) {
 
 /**
  * Parse the small JSON plan produced by the background extractor. This is a
- * deliberately separate, stricter path from remember_memory: only the three
+ * deliberately separate, stricter path from the direct-write tools: only the three
  * ordinary work categories, sensitivity fixed to work, no identity/profile
  * ingestion and at most two short draft proposals per turn. These never
  * become active memories until the owner approves them.
@@ -1270,7 +1276,7 @@ export function apply(ctx, config = {}) {
   if (skills && typeof skills.register === 'function') {
     ctx.effect(() => skills.register({
       name: MEMORY_SKILL_NAME,
-      description: 'Personal AI 小本本：查已有记忆；普通工作记忆用 remember_memory 直接记下（标为未核验），关于主人、修改与删除仍走提案等主人确认。',
+      description: 'Personal AI 小本本：查已有记忆；主人明确说「记住 / 记一下」时用 remember_memory 直接写入已确认的正式库（含关于主人，无需提案）；自主工作笔记用 remember_working_memory（标为未核验）；修改与删除仍走提案等主人确认。',
       whenToUse: '当主人让你「记住 / 记一下 / 以后别忘了」，或你刚完成一段工作、得到可复用的经验、项目决策、重要进展，需要保存到 Personal AI 小本本时加载。',
       invocation: { modelInvocable: true, userInvocable: true },
       source: 'runtime',

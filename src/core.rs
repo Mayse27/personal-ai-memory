@@ -461,24 +461,20 @@ impl Vault {
 
     fn can_read(agent: &Agent, sens: &str) -> bool { agent.allowed.iter().any(|x| x == sens) }
 
-    /// Narrow direct-write path for an authenticated agent. It creates a new
-    /// working note that is immediately searchable, but honestly stays
-    /// `unverified`: the owner has not personally confirmed its content.
-    /// Owner profile, updates, forgetting and deletion still require
-    /// the owner's review path. Governance fields are never accepted from input.
-    pub fn remember(&mut self, agent: &Agent, input: &RecordInput) -> Result<serde_json::Value, String> {
+    fn remember_with_trust(&mut self, agent: &Agent, input: &RecordInput, owner_directed: bool) -> Result<serde_json::Value, String> {
         if agent.allowed.is_empty() { return Err("agent has no granted scopes".into()); }
         let x = Self::normalized_input(input)?;
-        if !matches!(x.category.as_str(), "work_experience" | "project_decision" | "recent_happenings") {
-            return Err("remember_memory only accepts work_experience|project_decision|recent_happenings; use propose_memory_update for about_owner, updates or forgetting".into());
+        if !owner_directed && !matches!(x.category.as_str(), "work_experience" | "project_decision" | "recent_happenings") {
+            return Err("remember_working_memory only accepts work_experience|project_decision|recent_happenings; use propose_memory_update for about_owner, updates or forgetting".into());
         }
         if rank(&x.sensitivity) >= Some(2) { return Err("agents cannot directly record private/restricted memories".into()); }
         if !agent.allowed.contains(&x.sensitivity) { return Err(format!("agent is not allowed to write {}", x.sensitivity)); }
+        let trust = if owner_directed { "user_confirmed" } else { "unverified" };
         let ts = now();
         let id = new_id("rec");
         let rec = MemoryRecord {
             id: id.clone(), version: 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
-            trust: "unverified".into(), proposed_by: agent.id.clone(),
+            trust: trust.into(), proposed_by: agent.id.clone(),
             recorded_at: ts.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
@@ -490,13 +486,30 @@ impl Vault {
             e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload,deleted_at) VALUES(?1,1,?2,'active',?3,?4,NULL)",
                 params![id, rec.sensitivity, ts, blob]))?;
             e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![id, blob, ts]))?;
-            self.audit(&agent.id, "record.remembered", &id, &format!("category={};sensitivity={};trust=unverified", rec.category, rec.sensitivity))?;
+            self.audit(&agent.id, "record.remembered", &id, &format!("category={};sensitivity={};trust={trust}", rec.category, rec.sensitivity))?;
             Ok(())
         })();
         match res {
             Ok(()) => { self.commit_and_reindex(&rec)?; Ok(serde_json::json!(rec)) }
             Err(e) => { let _ = self.conn.execute_batch("ROLLBACK"); Err(e) }
         }
+    }
+
+    /// Narrow direct-write path for an autonomous working note. It is
+    /// immediately searchable but stays `unverified`: the owner did not ask
+    /// for this content to be remembered. Updates and deletion still require
+    /// the owner's review path. Governance fields are never accepted from input.
+    pub fn remember(&mut self, agent: &Agent, input: &RecordInput) -> Result<serde_json::Value, String> {
+        self.remember_with_trust(agent, input, false)
+    }
+
+    /// Direct write for an explicit owner command ("记住 / 记一下"). The agent
+    /// still authenticates and is bound by its sensitivity scopes, but the new
+    /// record enters the confirmed layer immediately with no approval card.
+    /// Only the MCP tool contract and skill may route explicit commands here;
+    /// autonomous notes use `remember`, which keeps `unverified` trust.
+    pub fn remember_confirmed(&mut self, agent: &Agent, input: &RecordInput) -> Result<serde_json::Value, String> {
+        self.remember_with_trust(agent, input, true)
     }
 
     pub fn propose(&mut self, agent: &Agent, input: &ProposalIn) -> Result<String, String> {
@@ -1307,7 +1320,7 @@ impl Vault {
         Ok(serde_json::json!({
             "store":"Personal AI M0 local memory",
             "trust_policy":"只有 status=active 且你被授权的 sensitivity 可见；private/restricted 永不经 MCP。",
-            "trust_levels":"user_confirmed 是主人确认过的；remember_memory 直接记下的是 unverified，不进入已确认层，等主人核验。",
+            "trust_levels":"user_confirmed 是主人确认过、或主人明确说记住时由 remember_memory 直接写入的；remember_working_memory 自主记下的是 unverified，不进入已确认层，等主人核验。",
             "agent_id":agent.id, "allowed_sensitivities":agent.allowed, "visible_records":visible.len(), "by_sensitivity":counts, "by_category":by_category,
             "audit_note":"审计只记元数据与 HMAC 指纹，不记标题或正文。"
         }))
@@ -1652,7 +1665,7 @@ mod tests {
             v.remember(&agent, &input).expect_err("remember must reject"),
             v.propose(&agent, &new_proposal(RETIRED_ROLE_CATEGORY, "旧角色卡", "不应写入")).expect_err("propose must reject"),
         ] {
-            assert!(err.contains("category must be") || err.contains("category is required for new memories") || err.contains("remember_memory only accepts"), "{err}");
+            assert!(err.contains("category must be") || err.contains("category is required for new memories") || err.contains("remember_working_memory only accepts"), "{err}");
         }
         assert_eq!(v.docs.len(), 0);
     }
@@ -1774,7 +1787,7 @@ mod tests {
         let (mut v, agent, _dir) = fresh_vault("remember_guards");
         for category in ["about_owner", RETIRED_ROLE_CATEGORY, "uncategorized"] {
             let err = v.remember(&agent, &owner_record(category, "t", "b", "personal")).expect_err("category must be rejected");
-            assert!(err.contains("remember_memory only accepts") || err.contains("category must be"), "unexpected error for {category}: {err}");
+            assert!(err.contains("remember_working_memory only accepts") || err.contains("category must be"), "unexpected error for {category}: {err}");
         }
         for sensitivity in ["private", "restricted", "secret"] {
             assert!(v.remember(&agent, &owner_record("work_experience", "t", "b", sensitivity)).is_err());
@@ -1790,6 +1803,59 @@ mod tests {
             "category":"recent_happenings","title":"t","body":"b","trust":"user_confirmed"
         }));
         assert!(forged.is_err());
+    }
+
+    #[test]
+    fn explicit_owner_directive_records_confirmed_memory_immediately_without_approval() {
+        let (mut v, agent, _dir) = fresh_vault("remember_confirmed");
+        let input = owner_record("about_owner", "主人不吃香菜", "记一下：主人不吃香菜，点餐时避开。", "personal");
+        let rec = v.remember_confirmed(&agent, &input).expect("owner-directed direct write");
+        let id = rec["id"].as_str().expect("id").to_string();
+        assert_eq!(rec["status"], "active");
+        assert_eq!(rec["version"], 1);
+        assert_eq!(rec["trust"], "user_confirmed");
+        assert_eq!(rec["proposed_by"], "dsh");
+        assert_eq!(rec["category"], "about_owner");
+        assert_eq!(rec["sensitivity"], "personal");
+
+        // Confirmed immediately: searchable, in the core recall layer, and no proposal appeared.
+        let found = v.search(&agent, "不吃香菜", 10).expect("search confirmed note");
+        assert!(found.hits.iter().any(|h| h.id == id && h.trust == "user_confirmed"));
+        let recall = v.recall(&agent, "香菜", 4000, None, None).expect("recall confirmed");
+        assert_eq!(recall.core_items, 1);
+        assert!(recall.items.iter().any(|i| i.id == id && i.trust == "user_confirmed"));
+        let stored = v.get_memory(&agent, &id).expect("read confirmed");
+        assert_eq!(stored.trust, "user_confirmed");
+        let pending: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE status='pending'", [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, 0, "direct owner directive must not create an approval card");
+        let (actor, detail): (String, String) = v.conn.query_row(
+            "SELECT actor, detail FROM audit WHERE object_id=?1 AND action='record.remembered'",
+            params![id], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).expect("audit row");
+        assert_eq!(actor, "dsh");
+        assert!(detail.contains("trust=user_confirmed"), "unexpected audit detail: {detail}");
+        v.verify().expect("audit chain valid");
+
+        // Every confirmed write still enforces sensitivity scope and input guards.
+        for sensitivity in ["private", "restricted", "secret"] {
+            assert!(v.remember_confirmed(&agent, &owner_record("about_owner", "t", "b", sensitivity)).is_err());
+        }
+        assert!(v.remember_confirmed(&agent, &owner_record("uncategorized", "t", "b", "work")).is_err());
+        assert!(v.remember_confirmed(&agent, &owner_record(RETIRED_ROLE_CATEGORY, "t", "b", "work")).is_err());
+        let only_personal = Agent { id: "other".into(), allowed: vec!["personal".into()] };
+        let err = v.remember_confirmed(&only_personal, &owner_record("about_owner", "t", "b", "work")).expect_err("scope must be enforced");
+        assert!(err.contains("not allowed to write work"));
+        let no_scope = Agent { id: "none".into(), allowed: vec![] };
+        assert!(v.remember_confirmed(&no_scope, &input).is_err());
+        let forged: Result<RecordInput, _> = serde_json::from_value(serde_json::json!({
+            "category":"about_owner","title":"t","body":"b","trust":"user_confirmed"
+        }));
+        assert!(forged.is_err());
+        assert_eq!(v.docs.len(), 1, "only the one valid confirmed record may exist");
+        // Autonomous notes stay unverified and cannot use the owner-only category.
+        assert!(v.remember(&agent, &input).is_err());
+        let working = v.remember(&agent, &owner_record("work_experience", "自主工作笔记", "只是工作观察。", "work")).unwrap();
+        assert_eq!(working["trust"], "unverified");
     }
 
     #[test]
