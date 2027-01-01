@@ -54,9 +54,31 @@ jobs:
           test -f bin/personalai-core.exe
           npm pack --dry-run
 
-      - name: Check GitHub Actions OIDC environment
+      - name: Verify npm Trusted Publishing OIDC exchange
         run: |
-          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL" && test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" && echo "GitHub Actions OIDC environment is ready."
+          node <<'EOF'
+          const reg = 'https://registry.npmjs.org';
+          const pkg = 'personalai-dsh';
+          const ghUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          ghUrl.searchParams.set('audience', `npm:${new URL(reg).hostname}`);
+          const ghRes = await fetch(ghUrl, {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`,
+            },
+          });
+          if (!ghRes.ok) throw new Error(`GitHub OIDC token request failed: ${ghRes.status}`);
+          const ghJson = await ghRes.json();
+          if (!ghJson.value) throw new Error('GitHub OIDC response missing value');
+          const exRes = await fetch(`${reg}/-/npm/v1/oidc/token/exchange/package/${pkg}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${ghJson.value}`, Accept: 'application/json' },
+          });
+          if (!exRes.ok) throw new Error(`npm OIDC exchange failed (${exRes.status}): ${await exRes.text()}`);
+          const exJson = await exRes.json();
+          if (!exJson.token) throw new Error('npm OIDC exchange returned no token');
+          console.log('npm Trusted Publishing OIDC token exchange verified (short-lived token received, not printed).');
+          EOF
 
       - name: Publish to npm via Trusted Publishing (skip if version already live)
         working-directory: packages/personalai-dsh
