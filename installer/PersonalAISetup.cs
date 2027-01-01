@@ -14,8 +14,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Personal AI 小本本 · 安装程序")]
 [assembly: AssemblyProduct("Personal AI 小本本")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace PersonalAISetup
 {
@@ -40,7 +40,7 @@ namespace PersonalAISetup
 
     internal sealed class Installer
     {
-        public const string ProductVersion = "1.2.0";
+        public const string ProductVersion = "1.2.1";
         public const string ServerName = "personal-ai-memory";
         private readonly Options o;
         private readonly JavaScriptSerializer ser = new JavaScriptSerializer();
@@ -297,9 +297,56 @@ namespace PersonalAISetup
             clients["codex"] = "configured";
         }
 
-        private void ConfigureJsonClient(string id, string path, bool detected, string label)
+        private static string ReadServerToken(Dictionary<string, object> servers)
         {
-            if (!detected) { clients[id] = "not-detected"; return; }
+            object rawEntry;
+            if (!servers.TryGetValue(ServerName, out rawEntry)) return null;
+            Dictionary<string, object> entry = rawEntry as Dictionary<string, object>;
+            if (entry == null) return null;
+            object rawEnv;
+            if (!entry.TryGetValue("env", out rawEnv)) return null;
+            Dictionary<string, object> env = rawEnv as Dictionary<string, object>;
+            if (env == null) return null;
+            object rawToken;
+            if (!env.TryGetValue("PAI_AGENT_TOKEN", out rawToken)) return null;
+            string token = rawToken as string;
+            return string.IsNullOrEmpty(token) ? null : token;
+        }
+
+        private static string ReadServerCommand(Dictionary<string, object> servers)
+        {
+            object rawEntry;
+            if (!servers.TryGetValue(ServerName, out rawEntry)) return null;
+            Dictionary<string, object> entry = rawEntry as Dictionary<string, object>;
+            if (entry == null) return null;
+            object rawCmd;
+            if (!entry.TryGetValue("command", out rawCmd)) return null;
+            return rawCmd as string;
+        }
+
+        private string ReadConfiguredToken(string path)
+        {
+            if (!File.Exists(path)) return null;
+            string old = File.ReadAllText(path, Encoding.UTF8);
+            if (old.Trim().Length == 0) return null;
+            Dictionary<string, object> root = ser.Deserialize<Dictionary<string, object>>(old);
+            if (root == null) return null;
+            object rawServers;
+            if (!root.TryGetValue("mcpServers", out rawServers)) return null;
+            Dictionary<string, object> servers = rawServers as Dictionary<string, object>;
+            return servers == null ? null : ReadServerToken(servers);
+        }
+
+        private static void MergeClientStatus(Dictionary<string, object> clients, string key, string status)
+        {
+            string cur = clients.ContainsKey(key) ? Convert.ToString(clients[key]) : null;
+            if (cur == null || cur == "not-detected") { clients[key] = status; return; }
+            if (cur == "already-configured" && status != "already-configured") clients[key] = status;
+        }
+
+        private string ConfigureJsonClient(string id, string path, bool detected, string label, string sharedToken = null, string backupTag = null)
+        {
+            if (!detected) return "not-detected";
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             Dictionary<string, object> root;
             if (File.Exists(path))
@@ -319,8 +366,15 @@ namespace PersonalAISetup
                 servers = new Dictionary<string, object>(StringComparer.Ordinal);
                 root["mcpServers"] = servers;
             }
-            if (servers.ContainsKey(ServerName)) { clients[id] = "already-configured"; return; }
-            string token = AddAgent(id);
+            string existingCommand = ReadServerCommand(servers);
+            bool already = servers.ContainsKey(ServerName);
+            // Leave a working entry alone (never overwrite a token the user may have changed).
+            if (already && string.Equals(existingCommand, corePath, StringComparison.OrdinalIgnoreCase)) return "already-configured";
+
+            string token = already ? ReadServerToken(servers) : null;
+            if (string.IsNullOrEmpty(token)) token = sharedToken;
+            if (string.IsNullOrEmpty(token)) token = AddAgent(id);
+
             Dictionary<string, object> env = new Dictionary<string, object>();
             env["PAI_AGENT_TOKEN"] = token;
             Dictionary<string, object> entry = new Dictionary<string, object>();
@@ -329,20 +383,46 @@ namespace PersonalAISetup
             entry["args"] = new object[] { "serve", vaultDir };
             entry["env"] = env;
             servers[ServerName] = entry;
-            if (File.Exists(path)) Backup(path, "clients/" + id + "/" + Path.GetFileName(path));
+            if (File.Exists(path)) Backup(path, "clients/" + (backupTag ?? id) + "/" + Path.GetFileName(path));
             string json = ser.Serialize(root);
             File.WriteAllText(path, json, new UTF8Encoding(false));
-            clients[id] = "configured";
+            return already ? "updated-existing" : "configured";
         }
 
         private void ConfigureClients()
         {
             if (o.NoClients) return;
             ConfigureCodex();
-            ConfigureJsonClient("claude-code", Path.Combine(o.HomeDir, ".claude.json"),
+            clients["claude-code"] = ConfigureJsonClient("claude-code", Path.Combine(o.HomeDir, ".claude.json"),
                 File.Exists(Path.Combine(o.HomeDir, ".claude.json")) || Directory.Exists(Path.Combine(o.HomeDir, ".claude")), "Claude Code");
-            ConfigureJsonClient("antigravity", Path.Combine(o.HomeDir, ".gemini", "config", "mcp_config.json"),
-                File.Exists(Path.Combine(o.HomeDir, ".gemini", "config", "mcp_config.json")) || Directory.Exists(Path.Combine(o.HomeDir, ".gemini", "antigravity")), "Antigravity");
+            // Antigravity has used two global config locations across versions.
+            // Write every existing config file; if none exists, follow the directory
+            // that actually exists. All written files share one agent token.
+            string geminiDir = Path.Combine(o.HomeDir, ".gemini");
+            string agDir = Path.Combine(geminiDir, "antigravity");
+            string agConfigPath = Path.Combine(geminiDir, "config", "mcp_config.json");
+            string agLegacyPath = Path.Combine(agDir, "mcp_config.json");
+            List<string> agPaths = new List<string>();
+            if (File.Exists(agConfigPath)) agPaths.Add(agConfigPath);
+            if (File.Exists(agLegacyPath)) agPaths.Add(agLegacyPath);
+            if (agPaths.Count == 0)
+            {
+                if (Directory.Exists(agDir)) agPaths.Add(agLegacyPath);
+                else if (Directory.Exists(geminiDir)) agPaths.Add(agConfigPath);
+            }
+            if (agPaths.Count == 0) clients["antigravity"] = "not-detected";
+            else
+            {
+                string agToken = null;
+                foreach (string p in agPaths) { agToken = ReadConfiguredToken(p); if (!string.IsNullOrEmpty(agToken)) break; }
+                foreach (string p in agPaths)
+                {
+                    string backupTag = p == agLegacyPath ? "antigravity-legacy" : "antigravity";
+                    string st = ConfigureJsonClient("antigravity", p, true, "Antigravity", agToken, backupTag);
+                    if (string.IsNullOrEmpty(agToken)) agToken = ReadConfiguredToken(p);
+                    MergeClientStatus(clients, "antigravity", st);
+                }
+            }
             if (Directory.Exists(Path.Combine(o.HomeDir, ".dsh")))
             {
                 bool found = false;

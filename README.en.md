@@ -13,9 +13,9 @@ Local, encrypted long-term memory for AI. In DSH, relevant work experience, proj
 - **New notes wait for you.** Fresh installs turn on background extraction and the in-chat reminder. The AI can only propose up to two clues in **Waiting for you**; they enter **Remembered** after you approve. Each reply makes one extra background model request and may incur charges, billed by your model provider. Both extraction and the in-chat reminder can be turned off in **Settings & switches**.
 - **Know where the data goes.** The encrypted vault and search index stay on this computer. Recalled entries are sent to the current model as conversation context, and extraction sends the latest genuine exchange to the current DSH model. AI-initiated edits and deletes still need your approval.
 
-> **Status:** Windows installer **v1.2.0**: [download PersonalAI-Setup-1.2.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.2.0/PersonalAI-Setup-1.2.0.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model.
+> **Status:** Windows installer **v1.2.1**: [download PersonalAI-Setup-1.2.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.2.1/PersonalAI-Setup-1.2.1.exe). It installs the notebook, desktop shortcut and encrypted local vault, and connects Codex, Claude Code and Antigravity clients that are **already installed**. It does not install those clients or bundle the semantic model.
 >
-> **Using DSH only? You do not need the exe.** Install the DSH plugin (v1.2.0). It carries its own local core and prepares the encrypted vault on first start.
+> **Using DSH only? You do not need the exe.** Install the DSH plugin (v1.2.1). It carries its own local core and prepares the encrypted vault on first start.
 
 ## How to install
 
@@ -33,11 +33,11 @@ Read the "怎么安装" section and docs/安装指南.md in https://github.com/M
 
 ### Do it yourself: Windows installer
 
-[Download PersonalAI-Setup-1.2.0.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.2.0/PersonalAI-Setup-1.2.0.exe) (about 9.5 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain or terminal.
+[Download PersonalAI-Setup-1.2.1.exe](https://github.com/Mayse27/personal-ai-memory/releases/download/v1.2.1/PersonalAI-Setup-1.2.1.exe) (about 9.5 MB) → double-click → choose an install location → click **一键安装 (Install)**. No Rust toolchain or terminal.
 
 It creates **Personal AI 小本本** on the Desktop and Start menu, uses about **28 MB** in the chosen folder (default `%LOCALAPPDATA%\PersonalAI`), and connects Codex, Claude Code and Antigravity only when they are already present. Existing vaults are kept. Program upgrades leave a backup; an existing same-name MCP entry is skipped, and changed config files are backed up first. To uninstall, remove that folder and the shortcuts. Back up the vault inside first. The installer does not include the optional semantic model.
 
-Checksums are on the [v1.2.0 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.2.0). DSH users do not need this package; use the plugin route above. The installer leaves any existing DSH plugin untouched.
+Checksums are on the [v1.2.1 Release page](https://github.com/Mayse27/personal-ai-memory/releases/tag/v1.2.1). DSH users do not need this package; use the plugin route above. The installer leaves any existing DSH plugin untouched.
 
 ## Screenshots
 
@@ -211,7 +211,7 @@ See the [plugin README](packages/personalai-dsh/README.md) for configuration and
 
 **Useful next steps**
 
-- Pin the DSH marketplace entry to an immutable, version-specific tarball URL (this release uses `v1.2.0`). On every stable release, update the entry and verify the live catalog and downloaded package instead of reusing the mutable `releases/latest/download/personalai-dsh.tgz` as an install address.
+- Pin the DSH marketplace entry to an immutable, version-specific tarball URL (this release uses `v1.2.1`). On every stable release, update the entry and verify the live catalog and downloaded package instead of reusing the mutable `releases/latest/download/personalai-dsh.tgz` as an install address.
 - Complete end-to-end memory acceptance in Codex / Claude Code / Antigravity: MCP connections, tool listings, and the initial handshake were checked, while the in-app write, review, and recall flows still need to be walked through one by one.
 - Encrypted backup/restore and whole-vault rollback; incremental plaintext Markdown import is supported.
 - Encrypted cross-device sync with conflict review; never expose plaintext indexes.

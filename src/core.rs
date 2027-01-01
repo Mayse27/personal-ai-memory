@@ -173,8 +173,10 @@ pub struct ProposalStored {
     pub category: String,
     #[serde(default)]
     pub summary: String,
+    /// `None` = proposal omitted supersedes (inherit current links on update);
+    /// `Some([])` = explicitly clear links; `Some(ids)` = replace with these links.
     #[serde(default)]
-    pub supersedes: Vec<String>,
+    pub supersedes: Option<Vec<String>>,
 }
 
 /// Tool input shape. deny_unknown_fields is what rejects trust/proposed_by/agent_id/etc.
@@ -192,7 +194,7 @@ pub struct ProposalIn {
     #[serde(default)] pub reason: Option<String>,
     #[serde(default)] pub category: Option<String>,
     #[serde(default)] pub summary: Option<String>,
-    #[serde(default)] pub supersedes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub supersedes: Option<Vec<String>>,
 }
 
 /// Owner-authored input for direct creation / editing. Unlike ProposalIn this is
@@ -208,7 +210,8 @@ pub struct RecordInput {
     #[serde(default)] pub tags: Vec<String>,
     #[serde(default = "default_sensitivity")] pub sensitivity: String,
     #[serde(default)] pub summary: String,
-    #[serde(default)] pub supersedes: Vec<String>,
+    /// `None` = omitted (inherit on update); `Some([])` = clear; `Some(ids)` = set.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub supersedes: Option<Vec<String>>,
 }
 fn default_sensitivity() -> String { "personal".to_string() }
 
@@ -607,7 +610,7 @@ impl Vault {
             category: x.category.clone(), deleted_at: None,
             summary: derive_summary(&x.summary, RECALL_SUMMARY_CHARS),
             expires_at: None, superseded_by: None,
-            supersedes: x.supersedes.clone(),
+            supersedes: x.supersedes.clone().unwrap_or_default(),
         };
         let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
         let blob = self.seal_blob(&id, 1, "record", &plain)?;
@@ -615,7 +618,7 @@ impl Vault {
         let res = (|| -> Result<(), String> {
             // Validate links after taking the write lock. A target checked
             // before BEGIN can be trashed by another process before we insert.
-            self.validate_supersedes_targets(Some(agent), None, &x.supersedes)?;
+            self.validate_supersedes_targets(Some(agent), None, x.supersedes.as_deref().unwrap_or(&[]))?;
             e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload,deleted_at) VALUES(?1,1,?2,'active',?3,?4,NULL)",
                 params![id, rec.sensitivity, ts, blob]))?;
             e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![id, blob, ts]))?;
@@ -660,7 +663,7 @@ impl Vault {
             tags: input.tags.clone().unwrap_or_default(),
             category: input.category.clone().unwrap_or_default(),
             summary: input.summary.clone().unwrap_or_default(),
-            supersedes: input.supersedes.clone().unwrap_or_default(),
+            supersedes: input.supersedes.clone(),
         };
         // Keep input validation strict and governance fields Core-owned.
         if out.reason.chars().count() > 500 { return Err("reason too long".into()); }
@@ -712,12 +715,18 @@ impl Vault {
         }
         if kind == "forget" {
             out.summary.clear();
-            out.supersedes.clear();
+            out.supersedes = None;
         } else {
             out.summary = if out.summary.trim().is_empty() { derive_summary(&out.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&out.summary, RECALL_SUMMARY_CHARS) };
-            out.supersedes.retain(|s| !s.trim().is_empty() && s.len() <= 80);
-            out.supersedes.dedup();
-            if out.supersedes.len() > 16 { return Err("too many supersedes ids".into()); }
+            if let Some(list) = &mut out.supersedes {
+                let mut clean: Vec<String> = Vec::new();
+                for raw in list.iter() {
+                    let s = raw.trim().to_string();
+                    if !s.is_empty() && s.len() <= 80 && !clean.contains(&s) { clean.push(s); }
+                }
+                if clean.len() > 16 { return Err("too many supersedes ids".into()); }
+                *list = clean;
+            }
         }
         let plain = serde_json::to_vec(&out).map_err(|x| x.to_string())?;
         let blob = self.seal_blob(&id, 1, "proposal", &plain)?;
@@ -729,7 +738,7 @@ impl Vault {
             // Recheck under the write lock. The targets may have changed
             // between preparing this proposal and acquiring the transaction.
             if kind != "forget" {
-                self.validate_supersedes_targets(Some(agent), out.target_id.as_deref(), &out.supersedes)?;
+                self.validate_supersedes_targets(Some(agent), out.target_id.as_deref(), out.supersedes.as_deref().unwrap_or(&[]))?;
             }
             e(self.conn.execute("INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'pending',?2,?3,?4,?5,?6)",
                 params![id, out.target_id, agent.id, out.base_version.map(|x| x as i64), out.created_at, blob]))?;
@@ -821,10 +830,11 @@ impl Vault {
             let (record_action, rec_opt): (&str, Option<MemoryRecord>) = match p.kind.as_str() {
                 "new" => {
                     if !valid_category(&p.category) { return Err(format!("category must be {CATEGORY_LIST}; legacy role-card proposals cannot be approved")); }
-                    self.validate_supersedes_targets(None, None, &p.supersedes)?;
+                    let supersedes = p.supersedes.clone().unwrap_or_default();
+                    self.validate_supersedes_targets(None, None, &supersedes)?;
                     let sens = p.sensitivity.clone().unwrap_or("personal".into());
                     let category = p.category.clone();
-                    let rec = MemoryRecord { id: new_id("rec"), version: 1, sensitivity: sens, status: "active".into(), trust: Trust::OwnerConfirmed, proposed_by: p.agent_id.clone(), recorded_at: ts.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: None, superseded_by: None, supersedes: p.supersedes.clone() };
+                    let rec = MemoryRecord { id: new_id("rec"), version: 1, sensitivity: sens, status: "active".into(), trust: Trust::OwnerConfirmed, proposed_by: p.agent_id.clone(), recorded_at: ts.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: None, superseded_by: None, supersedes };
                     let plain = serde_json::to_vec(&rec).map_err(|x| x.to_string())?;
                     let blob = self.seal_blob(&rec.id, 1, "record", &plain)?;
                     e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload) VALUES(?1,1,?2,'active',?3,?4)", params![rec.id, rec.sensitivity, ts, blob]))?;
@@ -850,7 +860,7 @@ impl Vault {
                     };
                     // Recheck at approval time: a target that was active when the
                     // agent proposed this edit may have been trashed or replaced since.
-                    let supersedes = if p.supersedes.is_empty() { cur.supersedes.clone() } else { p.supersedes.clone() };
+                    let supersedes = match &p.supersedes { Some(list) => list.clone(), None => cur.supersedes.clone() };
                     self.validate_supersedes_targets(None, Some(&tid), &supersedes)?;
                     let rec = MemoryRecord { id: tid.clone(), version: cur.version + 1, sensitivity: SENS_ORDER[newr].into(), status: "active".into(), trust: Trust::OwnerConfirmed, proposed_by: p.agent_id.clone(), recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: cur.expires_at.clone(), superseded_by: cur.superseded_by.clone(), supersedes };
                     let plain = serde_json::to_vec(&rec).map_err(|x| x.to_string())?;
@@ -927,12 +937,16 @@ impl Vault {
         }
         if tags.len() > 32 { return Err("too many tags".into()); }
         let summary = if input.summary.trim().is_empty() { derive_summary(&body, RECALL_SUMMARY_CHARS) } else { derive_summary(&input.summary, RECALL_SUMMARY_CHARS) };
-        let mut supersedes = Vec::new();
-        for sid in &input.supersedes {
-            let sid = sid.trim().to_string();
-            if !sid.is_empty() && sid.len() <= 80 && !supersedes.contains(&sid) { supersedes.push(sid); }
+        let mut supersedes = input.supersedes.clone();
+        if let Some(list) = &mut supersedes {
+            let mut clean: Vec<String> = Vec::new();
+            for raw in list.iter() {
+                let sid = raw.trim().to_string();
+                if !sid.is_empty() && sid.len() <= 80 && !clean.contains(&sid) { clean.push(sid); }
+            }
+            if clean.len() > 16 { return Err("too many supersedes ids".into()); }
+            *list = clean;
         }
-        if supersedes.len() > 16 { return Err("too many supersedes ids".into()); }
         Ok(RecordInput {
             category: input.category.clone(), title, body,
             project: input.project.trim().to_string(), tags, sensitivity: input.sensitivity.clone(),
@@ -987,13 +1001,13 @@ impl Vault {
             category: x.category.clone(), deleted_at: None,
             summary: derive_summary(&x.summary, RECALL_SUMMARY_CHARS),
             expires_at: None, superseded_by: None,
-            supersedes: x.supersedes.clone(),
+            supersedes: x.supersedes.clone().unwrap_or_default(),
         };
         let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
         let blob = self.seal_blob(&id, 1, "record", &plain)?;
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
-            self.validate_supersedes_targets(None, None, &x.supersedes)?;
+            self.validate_supersedes_targets(None, None, x.supersedes.as_deref().unwrap_or(&[]))?;
             e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload,deleted_at) VALUES(?1,1,?2,'active',?3,?4,NULL)",
                 params![id, rec.sensitivity, ts, blob]))?;
             e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![id, blob, ts]))?;
@@ -1015,7 +1029,7 @@ impl Vault {
             if exp != cur.version { return Err(format!("conflict: edit was based on v{exp}, current is v{}", cur.version)); }
         }
         let ts = now();
-        let supersedes = if x.supersedes.is_empty() { cur.supersedes.clone() } else { x.supersedes.clone() };
+        let supersedes = match &x.supersedes { Some(list) => list.clone(), None => cur.supersedes.clone() };
         let rec = MemoryRecord {
             id: id.to_string(), version: cur.version + 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
             // Owner edit/confirmation preserves who originally authored the
@@ -1032,12 +1046,12 @@ impl Vault {
         let blob = self.seal_blob(id, rec.version, "record", &plain)?;
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
-            // Only newly supplied links are validated. Omitted supersedes
-            // inherit the stored links, which may already point at records
-            // the owner later moved to trash; editing the title must not fail
-            // because of an old link the caller did not touch.
-            if !x.supersedes.is_empty() {
-                self.validate_supersedes_targets(None, Some(id), &supersedes)?;
+            // Only newly supplied links are validated. Omitted (`None`) supersedes
+            // inherit the stored links, which may already point at records the
+            // owner later moved to trash; editing the title must not fail because
+            // of an old link the caller did not touch. Explicit `Some([])` clears.
+            if let Some(list) = &x.supersedes {
+                self.validate_supersedes_targets(None, Some(id), list)?;
             }
             let changed = e(self.conn.execute(
                 "UPDATE records SET version=?1, sensitivity=?2, updated_at=?3, payload=?4 WHERE id=?5 AND version=?6 AND status='active'",
@@ -2098,7 +2112,7 @@ mod tests {
         RecordInput {
             category: category.into(), title: title.into(), body: body.into(),
             project: String::new(), tags: Vec::new(), sensitivity: sensitivity.into(),
-            summary: String::new(), supersedes: Vec::new(),
+            summary: String::new(), supersedes: None,
         }
     }
 
@@ -2212,7 +2226,7 @@ mod tests {
             id: pid.clone(), kind: "new".into(), target_id: None, base_version: None, title: "旧角色卡提案".into(), body: "不应批准".into(),
             project: String::new(), tags: vec![], sensitivity: Some("personal".into()), reason: "旧版本遗留".into(),
             category: RETIRED_ROLE_CATEGORY.into(), agent_id: "dsh".into(), created_at: ts,
-            summary: String::new(), supersedes: Vec::new(),
+            summary: String::new(), supersedes: None,
         };
         let blob = v.seal_blob(&pid, 1, "proposal", &serde_json::to_vec(&p).unwrap()).unwrap();
         v.conn.execute("INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'pending',NULL,'dsh',NULL,?2,?3)", params![pid, now(), blob]).unwrap();
@@ -2368,7 +2382,7 @@ mod tests {
                 title: title.into(), body: "不应残留的提案密文".into(), project: String::new(), tags: vec![],
                 sensitivity: Some("work".into()), reason: "清理范围测试".into(), category: "work_experience".into(),
                 agent_id: "dsh".into(), created_at: ts.clone(),
-                summary: String::new(), supersedes: Vec::new(),
+                summary: String::new(), supersedes: None,
             };
             let blob = v.seal_blob(pid, 1, "proposal", &serde_json::to_vec(&p).unwrap()).unwrap();
             v.conn.execute(
@@ -2414,7 +2428,7 @@ mod tests {
             title: "旧版提案密文".into(), body: "不应在记录彻底删除后残留的旧提案正文。".into(),
             project: String::new(), tags: vec![], sensitivity: Some("work".into()),
             reason: "旧版批准测试".into(), category: "work_experience".into(), agent_id: agent.id.clone(),
-            created_at: now(), summary: String::new(), supersedes: Vec::new(),
+            created_at: now(), summary: String::new(), supersedes: None,
         };
         let blob = v.seal_blob(pid, 1, "proposal", &serde_json::to_vec(&legacy).unwrap()).unwrap();
         v.conn.execute(
@@ -2427,7 +2441,7 @@ mod tests {
             title: "另一条批准记录".into(), body: "与本次清理无关，必须保留。".into(),
             project: String::new(), tags: vec![], sensitivity: Some("work".into()),
             reason: "无关记录".into(), category: "work_experience".into(), agent_id: agent.id.clone(),
-            created_at: now(), summary: String::new(), supersedes: Vec::new(),
+            created_at: now(), summary: String::new(), supersedes: None,
         };
         let blob = v.seal_blob(&unrelated.id, 1, "proposal", &serde_json::to_vec(&unrelated).unwrap()).unwrap();
         v.conn.execute(
@@ -2693,7 +2707,7 @@ mod tests {
         let old_id = old["id"].as_str().unwrap().to_string();
         let new_id = new["id"].as_str().unwrap().to_string();
         let mut replacement = owner_record("project_decision", "数据库选型最终版", "数据库最终采用 SQLite 加密库，旧选型已作废。", "work");
-        replacement.supersedes = vec![old_id.clone(), new_id.clone()];
+        replacement.supersedes = Some(vec![old_id.clone(), new_id.clone()]);
         let latest = v.remember_confirmed(&agent, &replacement).unwrap();
         let latest_id = latest["id"].as_str().unwrap().to_string();
         assert_eq!(v.get_memory(&agent, &old_id).unwrap().superseded_by.as_deref(), Some(latest_id.as_str()));
@@ -2771,7 +2785,7 @@ mod tests {
         let wr = v.remember_confirmed(&agent, &edited).unwrap();
         let eid = wr["id"].as_str().unwrap().to_string();
         let mut second = owner_record("work_experience", "临时修订条目", "补充第二版内容，已不满足只撤销初版。", "work");
-        second.supersedes = Vec::new();
+        second.supersedes = None;
         v.owner_update(&eid, None, &second).unwrap();
         let changed = v.undo_memory(&agent, &eid).unwrap_err();
         assert!(changed.contains("初版"), "edited record must go through owner proposal flow; got {changed}");
@@ -2812,13 +2826,13 @@ mod tests {
         let old = v.owner_add(&owner_record("work_experience", "旧部署流程", "旧流程先手工复制再重启。", "work")).unwrap();
         let old_id = old["id"].as_str().unwrap().to_string();
         let mut replacement = owner_record("work_experience", "新版部署流程", "新流程先备份、校验再重启。", "work");
-        replacement.supersedes = vec![old_id.clone()];
+        replacement.supersedes = Some(vec![old_id.clone()]);
         let added = v.owner_add(&replacement).unwrap();
         let new_id = added["id"].as_str().unwrap().to_string();
         assert_eq!(added["supersedes"][0], old_id);
 
-        // The edit form does not always send supersedes. An empty list means
-        // "leave the existing links alone", not "erase them".
+        // The edit form omits supersedes (None). Omitting the field means
+        // "leave the existing links alone"; an explicit Some(vec![]) clears them.
         let cleared_form = owner_record("work_experience", "新版部署流程（修订）", "修订正文，不带 supersedes 字段。", "work");
         let updated = v.owner_update(&new_id, Some(1), &cleared_form).unwrap();
         assert_eq!(updated["version"], 2);
@@ -2827,7 +2841,7 @@ mod tests {
 
         let before = v.docs.len();
         let mut missing = owner_record("work_experience", "指向不存在旧条", "这次写入不应落盘。", "work");
-        missing.supersedes = vec!["rec_missing_supersedes".into()];
+        missing.supersedes = Some(vec!["rec_missing_supersedes".into()]);
         let err = v.owner_add(&missing).unwrap_err();
         assert!(err.contains("supersedes target not found"), "got {err}");
         assert_eq!(v.docs.len(), before);
@@ -2838,7 +2852,7 @@ mod tests {
         assert_eq!(v.docs.len(), before);
 
         let mut bad_edit = owner_record("work_experience", "错误更新", "指向不存在旧条时不能更新。", "work");
-        bad_edit.supersedes = vec!["rec_missing_edit_target".into()];
+        bad_edit.supersedes = Some(vec!["rec_missing_edit_target".into()]);
         let err = v.owner_update(&new_id, Some(2), &bad_edit).unwrap_err();
         assert!(err.contains("supersedes target not found"), "got {err}");
         let unchanged = v.load_active(&new_id).unwrap();
@@ -2847,14 +2861,14 @@ mod tests {
         assert_eq!(unchanged.supersedes, vec![old_id.clone()]);
 
         let mut self_link = owner_record("work_experience", "自引用更新", "一条记录不能替代自己。", "work");
-        self_link.supersedes = vec![new_id.clone()];
+        self_link.supersedes = Some(vec![new_id.clone()]);
         let err = v.owner_update(&new_id, Some(2), &self_link).unwrap_err();
         assert!(err.contains("cannot supersede itself"), "got {err}");
 
         let old2 = v.owner_add(&owner_record("work_experience", "更早的部署记录", "另一个可以替代的旧结论。", "work")).unwrap();
         let old2_id = old2["id"].as_str().unwrap().to_string();
         let mut relink = owner_record("work_experience", "新版部署流程（替代另一条）", "明确给出 supersedes 时允许替换链接。", "work");
-        relink.supersedes = vec![old2_id.clone()];
+        relink.supersedes = Some(vec![old2_id.clone()]);
         let updated = v.owner_update(&new_id, Some(2), &relink).unwrap();
         assert_eq!(updated["version"], 3);
         assert_eq!(updated["supersedes"], serde_json::json!([old2_id]));
@@ -2864,7 +2878,7 @@ mod tests {
         let token = v.add_agent("work_only_agent", &["work".into()]).unwrap();
         let restricted = v.authenticate(&token).unwrap();
         let mut cross_scope = owner_record("work_experience", "跨范围引用", "不应借替代关系探测私人记录。", "work");
-        cross_scope.supersedes = vec![privacy_id];
+        cross_scope.supersedes = Some(vec![privacy_id]);
         let err = v.remember(&restricted, &cross_scope).unwrap_err();
         assert!(err.contains("not allowed to read supersedes target"), "got {err}");
         let err = v.remember_confirmed(&restricted, &cross_scope).unwrap_err();
@@ -2874,10 +2888,67 @@ mod tests {
         let trashed_id = trashed["id"].as_str().unwrap().to_string();
         v.owner_trash(&trashed_id).unwrap();
         let mut to_trash = owner_record("work_experience", "指向回收站记录", "这次写入不应落盘。", "work");
-        to_trash.supersedes = vec![trashed_id];
+        to_trash.supersedes = Some(vec![trashed_id]);
         let err = v.owner_add(&to_trash).unwrap_err();
         assert!(err.contains("supersedes target not found"), "got {err}");
         assert!(v.verify().is_ok(), "rejected links must not corrupt the audit chain");
+    }
+
+    #[test]
+    fn supersedes_omitted_inherits_and_explicit_empty_clears_in_edits_and_proposals() {
+        let (mut v, agent, _dir) = fresh_vault("supersedes_none_vs_empty");
+        let old = v.owner_add(&owner_record("work_experience", "旧版缓存清理步骤", "旧版步骤使用独特口令 zephyr-clean 手工删目录。", "work")).unwrap();
+        let old_id = old["id"].as_str().unwrap().to_string();
+        let mut input = owner_record("work_experience", "新版缓存清理步骤", "新版步骤使用自动脚本清理缓存目录。", "work");
+        input.supersedes = Some(vec![old_id.clone()]);
+        let added = v.owner_add(&input).unwrap();
+        let id = added["id"].as_str().unwrap().to_string();
+
+        let hits = v.search(&agent, "zephyr-clean", 10).unwrap().hits;
+        assert!(!hits.iter().any(|h| h.id == old_id), "superseded record must leave current search");
+
+        // Omitted (None) inherits on owner_update.
+        let omitted = owner_record("work_experience", "新版缓存清理步骤", "只改正文，不传 supersedes。", "work");
+        let u2 = v.owner_update(&id, Some(1), &omitted).unwrap();
+        assert_eq!(u2["supersedes"], serde_json::json!([old_id]));
+
+        // Explicit Some(vec![]) clears on owner_update and un-supersedes the old record.
+        let mut clear = owner_record("work_experience", "新版缓存清理步骤", "明确传空数组清空替代关系。", "work");
+        clear.supersedes = Some(Vec::new());
+        let u3 = v.owner_update(&id, Some(2), &clear).unwrap();
+        assert_eq!(u3["supersedes"], serde_json::json!([]));
+        let hits = v.search(&agent, "zephyr-clean", 10).unwrap().hits;
+        assert!(hits.iter().any(|h| h.id == old_id), "clearing supersedes must make the old record searchable again");
+
+        // Proposal with explicit list relinks on approval.
+        let mut relink = ProposalIn {
+            kind: "update".into(), title: Some("新版缓存清理步骤".into()), body: Some("通过提案重新关联旧记录。".into()),
+            project: None, tags: None, sensitivity: Some("work".into()), target_id: Some(id.clone()),
+            base_version: Some(3), reason: Some("恢复替代关系".into()), category: Some("work_experience".into()),
+            summary: None, supersedes: Some(vec![old_id.clone()]),
+        };
+        let pid = v.propose(&agent, &relink).unwrap();
+        v.decide(&pid, true).unwrap();
+        assert_eq!(v.load_active(&id).unwrap().supersedes, vec![old_id.clone()]);
+
+        // Proposal omitting supersedes inherits current links at approval.
+        relink.title = Some("新版缓存清理步骤（省略字段）".into());
+        relink.base_version = Some(4);
+        relink.supersedes = None;
+        let pid = v.propose(&agent, &relink).unwrap();
+        v.decide(&pid, true).unwrap();
+        assert_eq!(v.load_active(&id).unwrap().supersedes, vec![old_id.clone()]);
+
+        // Proposal with explicit empty list clears links on approval.
+        relink.title = Some("新版缓存清理步骤（清空）".into());
+        relink.base_version = Some(5);
+        relink.supersedes = Some(Vec::new());
+        let pid = v.propose(&agent, &relink).unwrap();
+        v.decide(&pid, true).unwrap();
+        assert_eq!(v.load_active(&id).unwrap().supersedes, Vec::<String>::new());
+        let hits = v.search(&agent, "zephyr-clean", 10).unwrap().hits;
+        assert!(hits.iter().any(|h| h.id == old_id), "approving proposal with [] supersedes must un-supersede old record");
+        assert!(v.verify().is_ok());
     }
 
     #[test]

@@ -8,7 +8,7 @@
 & "$env:LOCALAPPDATA\PersonalAI\personalai-core.exe" add-agent "$env:LOCALAPPDATA\PersonalAI\vault" antigravity work,personal
 ```
 
-2. 在 Antigravity 当前版本的全局 MCP 配置加入。本机安装与安装器使用 `%USERPROFILE%\.gemini\config\mcp_config.json`；部分旧版或旧教程写 `%USERPROFILE%\.gemini\antigravity\mcp_config.json`。先看客户端设置里实际打开的是哪一份，别在两个位置重复放不同 token：
+2. 在 Antigravity 当前版本的全局 MCP 配置加入。本机安装与安装器使用 `%USERPROFILE%\.gemini\config\mcp_config.json`；部分旧版或旧教程写 `%USERPROFILE%\.gemini\antigravity\mcp_config.json`。先看客户端设置里实际打开的是哪一份，别在两个位置重复放不同 token。一键安装器（新版）在两份配置都已存在时会同时写入并复用同一个 agent token，只有旧版 `antigravity` 目录存在时只写旧版路径；如果配置里已有 `personal-ai-memory` 条目且 `command` 已指向当前核心，安装器会保留原条目和原 token 不动：
 
 ```json
 {
