@@ -8,7 +8,7 @@
 & "$env:LOCALAPPDATA\PersonalAI\personalai-core.exe" add-agent "$env:LOCALAPPDATA\PersonalAI\vault" antigravity work,personal
 ```
 
-2. 在 Antigravity 的 MCP 配置（常见位置是 `%USERPROFILE%\.gemini\antigravity\mcp_config.json`）里加入：
+2. 在 Antigravity 当前版本的全局 MCP 配置加入。本机安装与安装器使用 `%USERPROFILE%\.gemini\config\mcp_config.json`；部分旧版或旧教程写 `%USERPROFILE%\.gemini\antigravity\mcp_config.json`。先看客户端设置里实际打开的是哪一份，别在两个位置重复放不同 token：
 
 ```json
 {
@@ -26,4 +26,4 @@
 
 3. 重载或重启 Antigravity，在 MCP 工具列表里确认有 `get_profile`、`search_memory` 等工具。如果客户端不读取 `env`，请用其支持的本地环境变量方式只在该机器上注入 `PAI_AGENT_TOKEN`。
 
-**怎么用：**界面里看到的是 MCP 工具，不是独立面板；在 MCP 设置页可看连接状态和工具清单。想看记忆就在对话里说「小本本里关于我的都有啥」，模型会调工具直接答你。要让 AI 记住，说「记住……」即可，提议进 DSH 小本本的「待你确认」后由主人点头生效。真实 token 不要提交。
+**怎么用：**界面里看到的是 MCP 工具，不是独立面板；在 MCP 设置页可看连接状态和工具清单。想看记忆就在对话里说「小本本里关于我的都有啥」，模型会调工具直接答你。明确说「记住……」时，模型用 `remember_memory` 按指令代写进正式库，标记 `owner_directed`，立刻可查；没有被明确要求时自主记的工作线索标为 `unverified`。要修改、删除或遗忘已有记忆，仍由模型提提案，回 DSH 小本本由主人确认。要暂停该代理的访问，运行 `personalai-core.exe revoke-agent <vault> antigravity`；只想换 token，用 `personalai-core.exe rotate-agent-token <vault> antigravity`，把新 token 更新到实际使用的配置文件并重载客户端。真实 token 不要提交。

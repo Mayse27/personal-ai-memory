@@ -78,6 +78,49 @@ fn is_stale_at(d: &MemoryRecord, now_s: f64) -> bool {
     d.category == "recent_happenings" && parse_epoch(&d.updated_at).map(|t| now_s - t > RECENT_STALE_DAYS as f64 * 86400.0).unwrap_or(false)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Trust {
+    #[serde(rename = "owner_confirmed")]
+    OwnerConfirmed,
+    #[serde(rename = "owner_directed")]
+    OwnerDirected,
+    #[serde(rename = "unverified")]
+    Unverified,
+    /// Read-only compatibility for vaults written before trust was split.
+    /// The old label mixed UI approval and AI direct-writes, so it must not be
+    /// relabelled as either new state. It stays trusted and can be explicitly
+    /// promoted by the owner later.
+    #[serde(rename = "user_confirmed")]
+    LegacyUserConfirmed,
+}
+
+impl Trust {
+    /// Only the three new states are written by current code.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OwnerConfirmed => "owner_confirmed",
+            Self::OwnerDirected => "owner_directed",
+            Self::Unverified => "unverified",
+            Self::LegacyUserConfirmed => "user_confirmed",
+        }
+    }
+    /// Both explicit owner paths and legacy confirmed records are usable
+    /// memory; only unverified records are clues rather than confirmation.
+    pub fn is_trusted(self) -> bool { !matches!(self, Self::Unverified) }
+    /// Ordering among trusted records: owner-confirmed first, then
+    /// owner-directed and legacy (provenance not distinguishable).
+    pub fn priority(self) -> u8 {
+        match self {
+            Self::OwnerConfirmed => 0,
+            Self::OwnerDirected | Self::LegacyUserConfirmed => 1,
+            Self::Unverified => 2,
+        }
+    }
+}
+impl std::fmt::Display for Trust {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.as_str()) }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemoryRecord {
     pub id: String,
@@ -85,7 +128,7 @@ pub struct MemoryRecord {
     pub sensitivity: String,
     pub status: String,
     /// Core-owned governance fields. Agents can never set these via MCP input.
-    pub trust: String,
+    pub trust: Trust,
     pub proposed_by: String,
     pub recorded_at: String,
     pub updated_at: String,
@@ -189,7 +232,7 @@ pub struct SearchHit {
     pub project: String,
     pub category: String,
     pub version: u64,
-    pub trust: String,
+    pub trust: Trust,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
     /// Cosine similarity from the optional local semantic index. Present only
@@ -220,7 +263,7 @@ pub struct RecallItem {
     pub id: String,
     pub title: String,
     pub layer: String,
-    pub trust: String,
+    pub trust: Trust,
     pub sensitivity: String,
     pub category: String,
     pub project: String,
@@ -444,7 +487,7 @@ impl Vault {
 
     /// Refresh the in-memory projection only when another connection (the owner CLI,
     /// an export command, a second process) committed to the encrypted vault.
-    fn refresh_if_stale(&mut self) -> Result<(), String> {
+    pub(crate) fn refresh_if_stale(&mut self) -> Result<(), String> {
         let observed = Self::data_version(&self.conn)?;
         if observed == self.last_data_version { return Ok(()); }
         self.rebuild_index()?;
@@ -553,12 +596,12 @@ impl Vault {
         }
         if rank(&x.sensitivity) >= Some(2) { return Err("agents cannot directly record private/restricted memories".into()); }
         if !agent.allowed.contains(&x.sensitivity) { return Err(format!("agent is not allowed to write {}", x.sensitivity)); }
-        let trust = if owner_directed { "user_confirmed" } else { "unverified" };
+        let trust = if owner_directed { Trust::OwnerDirected } else { Trust::Unverified };
         let ts = now();
         let id = new_id("rec");
         let rec = MemoryRecord {
             id: id.clone(), version: 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
-            trust: trust.into(), proposed_by: agent.id.clone(),
+            trust, proposed_by: agent.id.clone(),
             recorded_at: ts.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
@@ -570,6 +613,9 @@ impl Vault {
         let blob = self.seal_blob(&id, 1, "record", &plain)?;
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
+            // Validate links after taking the write lock. A target checked
+            // before BEGIN can be trashed by another process before we insert.
+            self.validate_supersedes_targets(Some(agent), None, &x.supersedes)?;
             e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload,deleted_at) VALUES(?1,1,?2,'active',?3,?4,NULL)",
                 params![id, rec.sensitivity, ts, blob]))?;
             e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![id, blob, ts]))?;
@@ -672,11 +718,6 @@ impl Vault {
             out.supersedes.retain(|s| !s.trim().is_empty() && s.len() <= 80);
             out.supersedes.dedup();
             if out.supersedes.len() > 16 { return Err("too many supersedes ids".into()); }
-            for sid in &out.supersedes {
-                if Some(sid.as_str()) == out.target_id.as_deref() { return Err("a record cannot supersede itself".into()); }
-                let old = self.load_active(sid).map_err(|_| format!("supersedes target not found: {sid}"))?;
-                if !Self::can_read(agent, &old.sensitivity) { return Err("not allowed to read supersedes target".into()); }
-            }
         }
         let plain = serde_json::to_vec(&out).map_err(|x| x.to_string())?;
         let blob = self.seal_blob(&id, 1, "proposal", &plain)?;
@@ -685,6 +726,11 @@ impl Vault {
         // leave a committed proposal without its matching audit record, or vice versa.
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
+            // Recheck under the write lock. The targets may have changed
+            // between preparing this proposal and acquiring the transaction.
+            if kind != "forget" {
+                self.validate_supersedes_targets(Some(agent), out.target_id.as_deref(), &out.supersedes)?;
+            }
             e(self.conn.execute("INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'pending',?2,?3,?4,?5,?6)",
                 params![id, out.target_id, agent.id, out.base_version.map(|x| x as i64), out.created_at, blob]))?;
             self.audit(&agent.id.clone(), "proposal.created", &id, &format!("kind={};target={}", out.kind, out.target_id.as_deref().unwrap_or("-")))?;
@@ -698,13 +744,14 @@ impl Vault {
     }
 
     pub fn withdraw_proposal(&mut self, agent: &Agent, id: &str) -> Result<(), String> {
-        let row: Option<(String, String, Vec<u8>)> = e(self.conn.query_row("SELECT status, agent_id, payload FROM proposals WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional())?;
-        let (status, owner_agent, _blob) = row.ok_or("proposal not found")?;
-        if owner_agent != agent.id { return Err("cannot withdraw another agent's proposal".into()); }
-        if status != "pending" { return Err(format!("proposal is already {status}")); }
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
-            e(self.conn.execute("UPDATE proposals SET status='withdrawn', decided_at=?1 WHERE id=?2 AND status='pending'", params![now(), id]))?;
+            let row: Option<(String, String)> = e(self.conn.query_row("SELECT status, agent_id FROM proposals WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional())?;
+            let (status, owner_agent) = row.ok_or("proposal not found")?;
+            if owner_agent != agent.id { return Err("cannot withdraw another agent's proposal".into()); }
+            if status != "pending" { return Err(format!("proposal is already {status}")); }
+            let changed = e(self.conn.execute("UPDATE proposals SET status='withdrawn', decided_at=?1 WHERE id=?2 AND status='pending'", params![now(), id]))?;
+            if changed != 1 { return Err(format!("conflict: proposal {id} changed while withdrawing")); }
             self.audit(&agent.id, "proposal.withdrawn", id, "withdrawn_by_agent")?;
             Ok(())
         })();
@@ -737,15 +784,29 @@ impl Vault {
 
     /// Owner-only local decision. This method is never exposed as an MCP tool.
     pub fn decide(&mut self, id: &str, approve: bool) -> Result<serde_json::Value, String> {
-        let row: Option<(String, String, Vec<u8>)> = e(self.conn.query_row("SELECT status, agent_id, payload FROM proposals WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional())?;
-        let (status, agent_id, blob) = row.ok_or("proposal not found")?;
-        if status != "pending" { return Err(format!("proposal is already {status}")); }
-        let p: ProposalStored = serde_json::from_slice(&self.open_blob(id, 1, "proposal", &blob)?).map_err(|x| x.to_string())?;
+        // Read the proposal state under the write lock. Reading it first lets
+        // two owners both observe `pending`, after which the second approval
+        // would apply the same proposal (or overwrite) a second time.
+        e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
+        let loaded = (|| -> Result<(String, String, ProposalStored), String> {
+            let row: Option<(String, String, Vec<u8>)> = e(self.conn.query_row("SELECT status, agent_id, payload FROM proposals WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional())?;
+            let (status, agent_id, blob) = row.ok_or("proposal not found")?;
+            let p: ProposalStored = serde_json::from_slice(&self.open_blob(id, 1, "proposal", &blob)?).map_err(|x| x.to_string())?;
+            Ok((status, agent_id, p))
+        })();
+        let (status, agent_id, p) = match loaded {
+            Ok(v) => v,
+            Err(err) => { let _ = self.conn.execute_batch("ROLLBACK"); return Err(err); }
+        };
+        if status != "pending" {
+            let _ = self.conn.execute_batch("ROLLBACK");
+            return Err(format!("proposal is already {status}"));
+        }
         let ts = now();
         if !approve {
-            e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
             let res = (|| -> Result<(), String> {
-                e(self.conn.execute("UPDATE proposals SET status='rejected', decided_at=?1 WHERE id=?2 AND status='pending'", params![ts, id]))?;
+                let changed = e(self.conn.execute("UPDATE proposals SET status='rejected', decided_at=?1 WHERE id=?2 AND status='pending'", params![ts, id]))?;
+                if changed != 1 { return Err(format!("conflict: proposal {id} changed while deciding")); }
                 self.audit("owner", "proposal.rejected", id, &format!("agent={agent_id}"))?;
                 Ok(())
             })();
@@ -755,18 +816,20 @@ impl Vault {
             }
             return Ok(serde_json::json!({"id":id,"status":"rejected"}));
         }
-        e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let outcome = (|| -> Result<(String, String, Option<MemoryRecord>), String> {
+            let mut created_target: Option<String> = None;
             let (record_action, rec_opt): (&str, Option<MemoryRecord>) = match p.kind.as_str() {
                 "new" => {
                     if !valid_category(&p.category) { return Err(format!("category must be {CATEGORY_LIST}; legacy role-card proposals cannot be approved")); }
+                    self.validate_supersedes_targets(None, None, &p.supersedes)?;
                     let sens = p.sensitivity.clone().unwrap_or("personal".into());
                     let category = p.category.clone();
-                    let rec = MemoryRecord { id: new_id("rec"), version: 1, sensitivity: sens, status: "active".into(), trust: "user_confirmed".into(), proposed_by: p.agent_id.clone(), recorded_at: ts.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: None, superseded_by: None, supersedes: p.supersedes.clone() };
+                    let rec = MemoryRecord { id: new_id("rec"), version: 1, sensitivity: sens, status: "active".into(), trust: Trust::OwnerConfirmed, proposed_by: p.agent_id.clone(), recorded_at: ts.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: None, superseded_by: None, supersedes: p.supersedes.clone() };
                     let plain = serde_json::to_vec(&rec).map_err(|x| x.to_string())?;
                     let blob = self.seal_blob(&rec.id, 1, "record", &plain)?;
                     e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload) VALUES(?1,1,?2,'active',?3,?4)", params![rec.id, rec.sensitivity, ts, blob]))?;
                     e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![rec.id, blob, ts]))?;
+                    created_target = Some(rec.id.clone());
                     ("record.created", Some(rec))
                 }
                 "update" => {
@@ -785,7 +848,11 @@ impl Vault {
                     } else {
                         return Err(format!("category must be {CATEGORY_LIST}"));
                     };
-                    let rec = MemoryRecord { id: tid.clone(), version: cur.version + 1, sensitivity: SENS_ORDER[newr].into(), status: "active".into(), trust: "user_confirmed".into(), proposed_by: p.agent_id.clone(), recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: cur.expires_at.clone(), superseded_by: cur.superseded_by.clone(), supersedes: if p.supersedes.is_empty() { cur.supersedes.clone() } else { p.supersedes.clone() } };
+                    // Recheck at approval time: a target that was active when the
+                    // agent proposed this edit may have been trashed or replaced since.
+                    let supersedes = if p.supersedes.is_empty() { cur.supersedes.clone() } else { p.supersedes.clone() };
+                    self.validate_supersedes_targets(None, Some(&tid), &supersedes)?;
+                    let rec = MemoryRecord { id: tid.clone(), version: cur.version + 1, sensitivity: SENS_ORDER[newr].into(), status: "active".into(), trust: Trust::OwnerConfirmed, proposed_by: p.agent_id.clone(), recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(), title: p.title.clone(), body: p.body.clone(), project: p.project.clone(), tags: p.tags.clone(), category, deleted_at: None, summary: if p.summary.trim().is_empty() { derive_summary(&p.body, RECALL_SUMMARY_CHARS) } else { derive_summary(&p.summary, RECALL_SUMMARY_CHARS) }, expires_at: cur.expires_at.clone(), superseded_by: cur.superseded_by.clone(), supersedes };
                     let plain = serde_json::to_vec(&rec).map_err(|x| x.to_string())?;
                     let blob = self.seal_blob(&rec.id, rec.version, "record", &plain)?;
                     e(self.conn.execute("UPDATE records SET version=?1, sensitivity=?2, updated_at=?3, payload=?4 WHERE id=?5 AND version=?6", params![rec.version as i64, rec.sensitivity, ts, blob, tid, cur.version as i64]))?;
@@ -810,7 +877,15 @@ impl Vault {
                 }
                 _ => return Err("unknown proposal kind in vault".into()),
             };
-            e(self.conn.execute("UPDATE proposals SET status='approved', decided_at=?1 WHERE id=?2 AND status='pending'", params![ts, id]))?;
+            // A new proposal starts with no target id. Record the created id so a
+            // later permanent purge can also erase the approved proposal's
+            // ciphertext (which may contain the same title/body).
+            if let Some(ref rid) = created_target {
+                let linked = e(self.conn.execute("UPDATE proposals SET target_id=?1 WHERE id=?2 AND target_id IS NULL", params![rid, id]))?;
+                if linked != 1 { return Err(format!("conflict: proposal {id} already has a target")); }
+            }
+            let changed = e(self.conn.execute("UPDATE proposals SET status='approved', decided_at=?1 WHERE id=?2 AND status='pending'", params![ts, id]))?;
+            if changed != 1 { return Err(format!("conflict: proposal {id} changed while approving")); }
             let obj = p.target_id.clone().unwrap_or_else(|| id.to_string());
             self.audit("owner", record_action, &obj, &format!("proposal={id};agent={agent_id};sensitivity={};category={}", p.sensitivity.as_deref().unwrap_or("-"), p.category))?;
             Ok((record_action.to_string(), obj, rec_opt))
@@ -865,6 +940,21 @@ impl Vault {
         })
     }
 
+    /// Every write path that can mark older records superseded must point at
+    /// active records the caller is allowed to read. Without this, a typo or a
+    /// guessed id would silently hide nothing while pretending the link exists,
+    /// or let an agent reference a record outside its sensitivity scope.
+    fn validate_supersedes_targets(&self, actor: Option<&Agent>, own_id: Option<&str>, ids: &[String]) -> Result<(), String> {
+        for sid in ids {
+            if Some(sid.as_str()) == own_id { return Err("a record cannot supersede itself".into()); }
+            let old = self.load_active(sid).map_err(|_| format!("supersedes target not found: {sid}"))?;
+            if let Some(agent) = actor {
+                if !Self::can_read(agent, &old.sensitivity) { return Err("not allowed to read supersedes target".into()); }
+            }
+        }
+        Ok(())
+    }
+
     fn commit_and_reindex(&mut self, rec: &MemoryRecord) -> Result<(), String> {
         if let Err(x) = self.conn.execute_batch("COMMIT") { let _ = self.conn.execute_batch("ROLLBACK"); return Err(x.to_string()); }
         if is_retired_role_category(&rec.category) { self.rebuild_index()?; return Ok(()); }
@@ -891,7 +981,7 @@ impl Vault {
         let id = new_id("rec");
         let rec = MemoryRecord {
             id: id.clone(), version: 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
-            trust: "user_confirmed".into(), proposed_by: "owner".into(),
+            trust: Trust::OwnerConfirmed, proposed_by: "owner".into(),
             recorded_at: ts.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
@@ -903,6 +993,7 @@ impl Vault {
         let blob = self.seal_blob(&id, 1, "record", &plain)?;
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
+            self.validate_supersedes_targets(None, None, &x.supersedes)?;
             e(self.conn.execute("INSERT INTO records(id,version,sensitivity,status,updated_at,payload,deleted_at) VALUES(?1,1,?2,'active',?3,?4,NULL)",
                 params![id, rec.sensitivity, ts, blob]))?;
             e(self.conn.execute("INSERT INTO record_versions(record_id,version,payload,created_at) VALUES(?1,1,?2,?3)", params![id, blob, ts]))?;
@@ -924,22 +1015,30 @@ impl Vault {
             if exp != cur.version { return Err(format!("conflict: edit was based on v{exp}, current is v{}", cur.version)); }
         }
         let ts = now();
+        let supersedes = if x.supersedes.is_empty() { cur.supersedes.clone() } else { x.supersedes.clone() };
         let rec = MemoryRecord {
             id: id.to_string(), version: cur.version + 1, sensitivity: x.sensitivity.clone(), status: "active".into(),
             // Owner edit/confirmation preserves who originally authored the
             // note. Owner-authored records already carry proposed_by="owner".
-            trust: "user_confirmed".into(), proposed_by: cur.proposed_by.clone(),
+            trust: Trust::OwnerConfirmed, proposed_by: cur.proposed_by.clone(),
             recorded_at: cur.recorded_at.clone(), updated_at: ts.clone(),
             title: x.title.clone(), body: x.body.clone(), project: x.project.clone(), tags: x.tags.clone(),
             category: x.category.clone(), deleted_at: None,
             summary: derive_summary(&x.summary, RECALL_SUMMARY_CHARS),
             expires_at: cur.expires_at.clone(), superseded_by: cur.superseded_by.clone(),
-            supersedes: x.supersedes.clone(),
+            supersedes: supersedes.clone(),
         };
         let plain = serde_json::to_vec(&rec).map_err(|e| e.to_string())?;
         let blob = self.seal_blob(id, rec.version, "record", &plain)?;
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
         let res = (|| -> Result<(), String> {
+            // Only newly supplied links are validated. Omitted supersedes
+            // inherit the stored links, which may already point at records
+            // the owner later moved to trash; editing the title must not fail
+            // because of an old link the caller did not touch.
+            if !x.supersedes.is_empty() {
+                self.validate_supersedes_targets(None, Some(id), &supersedes)?;
+            }
             let changed = e(self.conn.execute(
                 "UPDATE records SET version=?1, sensitivity=?2, updated_at=?3, payload=?4 WHERE id=?5 AND version=?6 AND status='active'",
                 params![rec.version as i64, rec.sensitivity, ts, blob, id, cur.version as i64],
@@ -996,18 +1095,24 @@ impl Vault {
     /// owner approval round-trip. It moves to the owner's recycle bin, never
     /// hard-deletes, and cannot touch older records or another agent's work.
     pub fn undo_memory(&mut self, agent: &Agent, id: &str) -> Result<serde_json::Value, String> {
-        let cur = self.load_active(id).map_err(|_| "没有找到这条仍有效的记忆".to_string())?;
-        if cur.proposed_by != agent.id { return Err("只能撤销自己刚写的记忆".into()); }
-        if cur.version != 1 { return Err("只能撤销刚写入的初版；较早的记录或已经改过的记录，请改用提案请主人确认".into()); }
-        let age = parse_epoch(&cur.recorded_at).map(|t| now_secs() - t).unwrap_or(f64::MAX);
-        if age < 0.0 || age > UNDO_WINDOW_SECS { return Err("已超过 10 分钟的直接撤销时限；请用 propose_memory_update 请主人确认".into()); }
-        let ts = now();
-        let mut rec = cur.clone();
-        rec.status = "deleted".into();
-        rec.deleted_at = Some(ts.clone());
-        let blob = self.seal_blob(id, rec.version, "record", &serde_json::to_vec(&rec).map_err(|e| e.to_string())?)?;
+        // The ownership, freshness and trust checks must all happen under the
+        // same write lock as the update. Otherwise an owner confirmation or
+        // edit committed after the checks could be overwritten by this undo.
         e(self.conn.execute_batch("BEGIN IMMEDIATE"))?;
-        let res = (|| -> Result<(), String> {
+        let res = (|| -> Result<String, String> {
+            let cur = self.load_active(id).map_err(|_| "没有找到这条仍有效的记忆".to_string())?;
+            if cur.proposed_by != agent.id { return Err("只能撤销自己刚写的记忆".into()); }
+            if cur.version != 1 { return Err("只能撤销刚写入的初版；较早的记录或已经改过的记录，请改用提案请主人确认".into()); }
+            if !matches!(cur.trust, Trust::OwnerDirected | Trust::Unverified) {
+                return Err("只能撤销尚未被主人确认的 AI 初版；主人已确认或批准的记录请走提案或由主人在界面操作".into());
+            }
+            let age = parse_epoch(&cur.recorded_at).map(|t| now_secs() - t).unwrap_or(f64::MAX);
+            if age < 0.0 || age > UNDO_WINDOW_SECS { return Err("已超过 10 分钟的直接撤销时限；请用 propose_memory_update 请主人确认".into()); }
+            let ts = now();
+            let mut rec = cur;
+            rec.status = "deleted".into();
+            rec.deleted_at = Some(ts.clone());
+            let blob = self.seal_blob(id, rec.version, "record", &serde_json::to_vec(&rec).map_err(|e| e.to_string())?)?;
             let changed = e(self.conn.execute(
                 "UPDATE records SET status='deleted', deleted_at=?1, payload=?2 WHERE id=?3 AND version=1 AND status='active'",
                 params![ts, blob, id],
@@ -1015,10 +1120,10 @@ impl Vault {
             if changed != 1 { return Err(format!("conflict: record {id} changed while undoing")); }
             self.auto_reject_pending_for(id, None, &ts)?;
             self.audit(&agent.id, "record.undone", id, "agent undid a fresh v1 write; moved to recycle bin")?;
-            Ok(())
+            Ok(ts)
         })();
         match res {
-            Ok(()) => {
+            Ok(ts) => {
                 if let Err(e) = self.conn.execute_batch("COMMIT") { let _ = self.conn.execute_batch("ROLLBACK"); return Err(e.to_string()); }
                 self.docs.remove(id);
                 let _ = self.mem.execute("DELETE FROM records_fts WHERE record_id=?1", params![id]);
@@ -1060,6 +1165,24 @@ impl Vault {
             // A purge is permanent: proposal ciphertext can contain the same
             // memory (new/update bodies) and must leave the vault with it.
             proposals_deleted = e(self.conn.execute("DELETE FROM proposals WHERE target_id=?1", params![id]))? as i64;
+            // Older approved "new" proposals were stored with target_id = NULL.
+            // Their approval audit entry links the new record id to the proposal
+            // id, so include those legacy ciphertext rows without touching
+            // unrelated proposals. (New approvals now backfill target_id above.)
+            let mut legacy_ids = Vec::new();
+            {
+                let mut st = e(self.conn.prepare("SELECT detail FROM audit WHERE action='record.created' AND object_id=?1"))?;
+                let rows = e(st.query_map(params![id], |r| r.get::<_, String>(0)))?;
+                for detail in rows {
+                    let detail = e(detail)?;
+                    if let Some(pid) = detail.split(';').find_map(|part| part.strip_prefix("proposal=")) {
+                        if pid.starts_with("prop_") && !legacy_ids.iter().any(|x| x == pid) { legacy_ids.push(pid.to_string()); }
+                    }
+                }
+            }
+            for pid in legacy_ids {
+                proposals_deleted += e(self.conn.execute("DELETE FROM proposals WHERE id=?1 AND target_id IS NULL AND status='approved'", params![pid]))? as i64;
+            }
             e(self.conn.execute("DELETE FROM record_versions WHERE record_id=?1", params![id]))?;
             let changed = e(self.conn.execute("DELETE FROM records WHERE id=?1 AND status='deleted'", params![id]))?;
             if changed != 1 { return Err(format!("record {id} is no longer in trash")); }
@@ -1254,7 +1377,7 @@ impl Vault {
         v
     }
 
-    /// Deterministic budgeted context: confirmed > unverified, project match first, newest first.
+    /// Deterministic budgeted context: trusted records only, project match first, newest first.
     pub fn context_pack(&mut self, agent: &Agent, budget: usize, project: Option<&str>) -> Result<String, String> {
         self.context_pack_filtered(agent, budget, project, None)
     }
@@ -1263,10 +1386,12 @@ impl Vault {
         self.refresh_if_stale()?;
         if let Some(c) = category { if !valid_category(c) { return Err("unknown category".into()); } }
         let budget = budget.clamp(1000, 48_000);
-        let mut docs = self.allowed_docs(agent);
+        let mut docs: Vec<MemoryRecord> = self.allowed_docs(agent).into_iter()
+            .filter(|d| d.trust.is_trusted())
+            .collect();
         docs.sort_by(|a, b| {
-            let ta = if a.trust == "user_confirmed" { 0 } else { 1 };
-            let tb = if b.trust == "user_confirmed" { 0 } else { 1 };
+            let ta = a.trust.priority();
+            let tb = b.trust.priority();
             ta.cmp(&tb).then_with(|| b.updated_at.cmp(&a.updated_at))
         });
         let mut out = String::from("# Personal AI 上下文包（预算内按优先级截取）\n\n");
@@ -1290,7 +1415,7 @@ impl Vault {
                 break;
             } else { omitted += 1; }
         }
-        if included == 0 { out.push_str("（没有可放入预算的已确认或待核验记忆）\n"); }
+        if included == 0 { out.push_str("（没有可放入预算的已记住记忆）\n"); }
         if omitted > 0 { out.push_str(&format!("> 预算 {} 字符已用 {}，另有 {} 条未能放入；可调大预算或按主题检索。\n", budget, used, omitted)); }
         Ok(out)
     }
@@ -1377,11 +1502,11 @@ impl Vault {
         // and also act as a safe fallback if FTS returns nothing or errors.
         if qlen > 0 && (qlen <= 2 || fts_ids.is_empty()) {
             let mut sub: Vec<MemoryRecord> = self.docs.values()
-                .filter(|d| Self::can_read(agent, &d.sensitivity) && !superseded_ids.contains(&d.id) && matches_text(d, &lower))
+                .filter(|d| Self::can_read(agent, &d.sensitivity) && d.trust.is_trusted() && !superseded_ids.contains(&d.id) && matches_text(d, &lower))
                 .cloned().collect();
             sub.sort_by(|a, b| {
-                let ta = if a.trust == "user_confirmed" { 0 } else { 1 };
-                let tb = if b.trust == "user_confirmed" { 0 } else { 1 };
+                let ta = a.trust.priority();
+                let tb = b.trust.priority();
                 ta.cmp(&tb).then_with(|| b.updated_at.cmp(&a.updated_at)).then_with(|| a.id.cmp(&b.id))
             });
             let mut seen: HashSet<String> = fts_ids.iter().cloned().collect();
@@ -1402,6 +1527,7 @@ impl Vault {
         for id in &fts_ids {
             let Some(d) = self.docs.get(id) else { continue };
             if !Self::can_read(agent, &d.sensitivity) { continue; }
+            if !d.trust.is_trusted() { continue; }
             if superseded_ids.contains(id) { continue; }
             if let Some(c) = category { if d.category != c { continue; } }
             if let Some(p) = project {
@@ -1430,6 +1556,7 @@ impl Vault {
                         if !score.is_finite() { continue; }
                         let Some(d) = self.docs.get(&id) else { continue };
                         if !Self::can_read(agent, &d.sensitivity) { continue; }
+                        if !d.trust.is_trusted() { continue; }
                         if superseded_ids.contains(&id) { continue; }
                         if let Some(c) = category { if d.category != c { continue; } }
                         if let Some(p) = project {
@@ -1486,8 +1613,8 @@ impl Vault {
         ranked.sort_by(|a, b| {
             let da = self.docs.get(&a.0);
             let db = self.docs.get(&b.0);
-            let ta = if da.is_some_and(|d| d.trust == "user_confirmed") { 0 } else { 1 };
-            let tb = if db.is_some_and(|d| d.trust == "user_confirmed") { 0 } else { 1 };
+            let ta = da.map_or(3, |d| d.trust.priority());
+            let tb = db.map_or(3, |d| d.trust.priority());
             b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| ta.cmp(&tb))
                 .then_with(|| {
@@ -1501,7 +1628,7 @@ impl Vault {
                 epoch, budget, used_chars: 0, max_items: MAX_ITEMS, max_item_chars: MAX_ITEM_CHARS,
                 omitted_items: 0, truncated_items: 0, engine, warning,
                 items: Vec::new(), text: String::new(),
-                diagnostics: serde_json::json!({"decision":"no-relevant-match","readable_records":self.docs.values().filter(|d| Self::can_read(agent, &d.sensitivity)).count(),"superseded_ids":superseded_ids,"lexical_candidates":lexical_candidates.keys().collect::<Vec<_>>(),"semantic_candidates":semantic_candidates.keys().collect::<Vec<_>>()}),
+                diagnostics: serde_json::json!({"decision":"no-relevant-match","readable_records":self.docs.values().filter(|d| Self::can_read(agent, &d.sensitivity) && d.trust.is_trusted()).count(),"superseded_ids":superseded_ids,"lexical_candidates":lexical_candidates.keys().collect::<Vec<_>>(),"semantic_candidates":semantic_candidates.keys().collect::<Vec<_>>()}),
             });
         }
 
@@ -1522,6 +1649,7 @@ impl Vault {
 
         for (id, score) in &ranked {
             let Some(d) = self.docs.get(id) else { continue };
+            if !d.trust.is_trusted() { continue; }
             if muted_ids.contains(id) {
                 dropped.push(serde_json::json!({"id":id,"title":d.title,"reason":"muted-by-owner","score":score}));
                 continue;
@@ -1599,7 +1727,7 @@ impl Vault {
         Ok(serde_json::json!({
             "store":"Personal AI M0 local memory",
             "trust_policy":"只有 status=active 且你被授权的 sensitivity 可见；private/restricted 永不经 MCP。",
-            "trust_levels":"user_confirmed 是主人确认过、或主人明确说记住时由 remember_memory 直接写入的；remember_working_memory 自主记下的是 unverified，不进入已确认层，等主人核验。",
+            "trust_levels":"owner_confirmed 是主人在界面确认过（或亲手新增/导入）的记忆；owner_directed 是主人明确说记住时由 remember_memory 按指令代写的可信记忆，不等同于界面审批；unverified 是 remember_working_memory 自主记下的未核验线索；旧版 user_confirmed 保留原值并仍按可信记忆使用，但来源未区分。",
             "agent_id":agent.id, "allowed_sensitivities":agent.allowed, "visible_records":visible.len(), "by_sensitivity":counts, "by_category":by_category,
             "audit_note":"审计只记元数据与 HMAC 指纹，不记标题或正文。"
         }))
@@ -1939,6 +2067,7 @@ fn snippet_around(text: &str, q: &str) -> String {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Barrier};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -1951,6 +2080,18 @@ mod tests {
         let token = v.add_agent("dsh", &allowed).expect("add agent");
         let agent = v.authenticate(&token).expect("authenticate");
         (v, agent, dir)
+    }
+
+    fn fresh_shared_vault(name: &str) -> (Vault, Vault, Agent, MasterKey, std::path::PathBuf) {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("pai-core-test-{}-{}-{}", std::process::id(), n, name));
+        let _ = std::fs::remove_dir_all(&dir);
+        let key = MasterKey::generate();
+        let (mut first, _recovery) = Vault::create(&dir, Some(key.clone())).expect("create vault");
+        let token = first.add_agent("dsh", &["work".into(), "personal".into()]).expect("add agent");
+        let agent = first.authenticate(&token).expect("authenticate");
+        let second = Vault::open(&dir, &key).expect("open second connection");
+        (first, second, agent, key, dir)
     }
 
     fn owner_record(category: &str, title: &str, body: &str, sensitivity: &str) -> RecordInput {
@@ -1978,7 +2119,7 @@ mod tests {
         let id = new_id("rec");
         let rec = MemoryRecord {
             id: id.clone(), version: 1, sensitivity: "personal".into(), status: "active".into(),
-            trust: "user_confirmed".into(), proposed_by: "owner".into(),
+            trust: Trust::LegacyUserConfirmed, proposed_by: "owner".into(),
             recorded_at: ts.clone(), updated_at: ts.clone(), title: title.into(), body: body.into(),
             project: "legacy".into(), tags: vec![], category: RETIRED_ROLE_CATEGORY.into(), deleted_at: None,
             summary: String::new(), expires_at: None, superseded_by: None, supersedes: Vec::new(),
@@ -2086,7 +2227,7 @@ mod tests {
     }
 
     #[test]
-    fn remember_memory_is_direct_but_unverified_and_owner_edit_preserves_author() {
+    fn unverified_notes_need_explicit_search_or_owner_confirmation_before_auto_recall() {
         let (mut v, agent, _dir) = fresh_vault("remember_direct");
         let input = owner_record("project_decision", "小本本缓存策略", "Personal AI 用内存 FTS5，明文索引不落盘。", "work");
         let rec = v.remember(&agent, &input).expect("direct remember");
@@ -2098,14 +2239,19 @@ mod tests {
         assert_eq!(rec["category"], "project_decision");
         assert_eq!(rec["sensitivity"], "work");
 
-        // Immediately searchable, but only in the unverified/relevant layer.
+        // Explicit search can find an unverified note and exposes its label;
+        // it is not a clue that automatic recall or context packs may inject.
         let found = v.search(&agent, "内存 FTS5", 10).expect("search remembered note");
-        assert!(found.hits.iter().any(|h| h.id == id && h.trust == "unverified"));
+        assert!(found.hits.iter().any(|h| h.id == id && h.trust == Trust::Unverified));
         let recall = v.recall(&agent, "缓存策略", 4000, None, None).expect("recall");
-        assert!(recall.items.iter().any(|i| i.id == id && i.trust == "unverified" && i.layer == "relevant"));
-        assert!(!recall.text.contains("核心档案"));
+        assert!(recall.items.is_empty(), "an unverified note must not enter automatic recall: {}", recall.text);
+        assert!(recall.text.is_empty());
         let pack = v.context_pack(&agent, 8000, None).expect("context pack");
-        assert!(pack.contains(&format!("[unverified|v1|work|{id}] 小本本缓存策略")));
+        assert!(!pack.contains(&id) && !pack.contains("小本本缓存策略"), "unverified note leaked into the context pack: {pack}");
+        let project_pack = v.context_pack_filtered(&agent, 8000, None, Some("project_decision")).expect("filtered context pack");
+        assert!(!project_pack.contains(&id));
+        let found = v.search(&agent, "缓存策略", 10).expect("explicit search again");
+        assert!(found.hits.iter().any(|h| h.id == id && h.trust == Trust::Unverified));
 
         // The audit records the real authenticated actor, never "owner".
         let (actor, action): (String, String) = v.conn.query_row(
@@ -2119,9 +2265,14 @@ mod tests {
         let edited = owner_record("project_decision", "小本本缓存策略（已核验）", "Personal AI 用内存 FTS5，明文索引不落盘。", "work");
         let confirmed = v.owner_update(&id, Some(1), &edited).expect("owner confirms by saving");
         assert_eq!(confirmed["version"], 2);
-        assert_eq!(confirmed["trust"], "user_confirmed");
+        assert_eq!(confirmed["trust"], "owner_confirmed");
         assert_eq!(confirmed["proposed_by"], "dsh");
         assert_eq!(v.get_memory(&agent, &id).expect("read confirmed").title, "小本本缓存策略（已核验）");
+        let recalled = v.recall(&agent, "缓存策略", 4000, None, None).expect("recall after confirmation");
+        assert!(recalled.items.iter().any(|i| i.id == id && i.trust == Trust::OwnerConfirmed && i.layer == "relevant"));
+        assert!(recalled.text.contains("小本本缓存策略（已核验）"));
+        let pack = v.context_pack(&agent, 8000, None).expect("context pack after confirmation");
+        assert!(pack.contains(&format!("[owner_confirmed|v2|work|{id}] 小本本缓存策略（已核验）")));
     }
 
     #[test]
@@ -2142,7 +2293,7 @@ mod tests {
         assert_eq!(v.docs.len(), 0, "rejected direct writes must not leave records behind");
         // Existing governance guard on RecordInput still rejects injected fields.
         let forged: Result<RecordInput, _> = serde_json::from_value(serde_json::json!({
-            "category":"recent_happenings","title":"t","body":"b","trust":"user_confirmed"
+            "category":"recent_happenings","title":"t","body":"b","trust":"owner_confirmed"
         }));
         assert!(forged.is_err());
     }
@@ -2155,20 +2306,20 @@ mod tests {
         let id = rec["id"].as_str().expect("id").to_string();
         assert_eq!(rec["status"], "active");
         assert_eq!(rec["version"], 1);
-        assert_eq!(rec["trust"], "user_confirmed");
+        assert_eq!(rec["trust"], "owner_directed");
         assert_eq!(rec["proposed_by"], "dsh");
         assert_eq!(rec["category"], "about_owner");
         assert_eq!(rec["sensitivity"], "personal");
 
         // Confirmed immediately: searchable, in the core recall layer, and no proposal appeared.
         let found = v.search(&agent, "不吃香菜", 10).expect("search confirmed note");
-        assert!(found.hits.iter().any(|h| h.id == id && h.trust == "user_confirmed"));
+        assert!(found.hits.iter().any(|h| h.id == id && h.trust == Trust::OwnerDirected));
         let recall = v.recall(&agent, "香菜", 4000, None, None).expect("recall confirmed");
-        assert!(recall.items.iter().any(|i| i.id == id && i.trust == "user_confirmed"));
+        assert!(recall.items.iter().any(|i| i.id == id && i.trust == Trust::OwnerDirected));
         assert_eq!(recall.items.len(), 1, "confirmed does not mean always-on: only the matching record is returned");
         assert_eq!(recall.items[0].layer, "relevant");
         let stored = v.get_memory(&agent, &id).expect("read confirmed");
-        assert_eq!(stored.trust, "user_confirmed");
+        assert_eq!(stored.trust, Trust::OwnerDirected);
         let pending: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE status='pending'", [], |r| r.get(0)).unwrap();
         assert_eq!(pending, 0, "direct owner directive must not create an approval card");
         let (actor, detail): (String, String) = v.conn.query_row(
@@ -2176,7 +2327,7 @@ mod tests {
             params![id], |r| Ok((r.get(0)?, r.get(1)?)),
         ).expect("audit row");
         assert_eq!(actor, "dsh");
-        assert!(detail.contains("trust=user_confirmed"), "unexpected audit detail: {detail}");
+        assert!(detail.contains("trust=owner_directed"), "unexpected audit detail: {detail}");
         v.verify().expect("audit chain valid");
 
         // Every confirmed write still enforces sensitivity scope and input guards.
@@ -2191,7 +2342,7 @@ mod tests {
         let no_scope = Agent { id: "none".into(), allowed: vec![] };
         assert!(v.remember_confirmed(&no_scope, &input).is_err());
         let forged: Result<RecordInput, _> = serde_json::from_value(serde_json::json!({
-            "category":"about_owner","title":"t","body":"b","trust":"user_confirmed"
+            "category":"about_owner","title":"t","body":"b","trust":"owner_confirmed"
         }));
         assert!(forged.is_err());
         assert_eq!(v.docs.len(), 1, "only the one valid confirmed record may exist");
@@ -2232,6 +2383,64 @@ mod tests {
         let versions: i64 = v.conn.query_row("SELECT COUNT(*) FROM record_versions WHERE record_id=?1", params![id], |r| r.get(0)).unwrap();
         assert_eq!((related, unrelated, versions), (0, 1, 0));
         v.verify().expect("audit chain remains valid after scoped purge");
+    }
+
+    #[test]
+    fn purging_a_record_erases_its_approved_new_proposal_ciphertext() {
+        let (mut v, agent, _dir) = fresh_vault("purge_approved_new");
+        let mut proposal = new_proposal("work_experience", "批准后的临时新记录", "提案密文里独有的临时正文。");
+        proposal.sensitivity = Some("work".into());
+        let pid = v.propose(&agent, &proposal).unwrap();
+        let approved = v.decide(&pid, true).unwrap();
+        let rid = approved["record_id"].as_str().unwrap().to_string();
+        let linked: Option<String> = v.conn.query_row("SELECT target_id FROM proposals WHERE id=?1", params![pid], |r| r.get(0)).unwrap();
+        assert_eq!(linked.as_deref(), Some(rid.as_str()), "approval must link the new record to its proposal ciphertext");
+        v.owner_trash(&rid).unwrap();
+        let purged = v.owner_purge(&rid).unwrap();
+        assert_eq!(purged["proposals_deleted"], 1);
+        let left: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE id=?1", params![pid], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+        v.verify().unwrap();
+    }
+
+    #[test]
+    fn purging_a_record_also_erases_legacy_approved_new_proposal_without_target_id() {
+        let (mut v, agent, _dir) = fresh_vault("purge_legacy_approved_new");
+        let rec = v.remember_confirmed(&agent, &owner_record("work_experience", "旧版批准的记录", "旧版批准的新建记录，准备从回收站彻底清除。", "work")).unwrap();
+        let rid = rec["id"].as_str().unwrap().to_string();
+        let pid = "prop_legacy_approved_new";
+        let legacy = ProposalStored {
+            id: pid.into(), kind: "new".into(), target_id: None, base_version: None,
+            title: "旧版提案密文".into(), body: "不应在记录彻底删除后残留的旧提案正文。".into(),
+            project: String::new(), tags: vec![], sensitivity: Some("work".into()),
+            reason: "旧版批准测试".into(), category: "work_experience".into(), agent_id: agent.id.clone(),
+            created_at: now(), summary: String::new(), supersedes: Vec::new(),
+        };
+        let blob = v.seal_blob(pid, 1, "proposal", &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        v.conn.execute(
+            "INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'approved',NULL,?2,NULL,?3,?4)",
+            params![pid, agent.id, legacy.created_at, blob],
+        ).unwrap();
+        v.audit("owner", "record.created", &rid, &format!("proposal={pid};agent={};sensitivity=work;category=work_experience", agent.id)).unwrap();
+        let unrelated = ProposalStored {
+            id: "prop_unrelated_approved_legacy".into(), kind: "new".into(), target_id: None, base_version: None,
+            title: "另一条批准记录".into(), body: "与本次清理无关，必须保留。".into(),
+            project: String::new(), tags: vec![], sensitivity: Some("work".into()),
+            reason: "无关记录".into(), category: "work_experience".into(), agent_id: agent.id.clone(),
+            created_at: now(), summary: String::new(), supersedes: Vec::new(),
+        };
+        let blob = v.seal_blob(&unrelated.id, 1, "proposal", &serde_json::to_vec(&unrelated).unwrap()).unwrap();
+        v.conn.execute(
+            "INSERT INTO proposals(id,status,target_id,agent_id,base_version,created_at,payload) VALUES(?1,'approved',NULL,?2,NULL,?3,?4)",
+            params![unrelated.id, agent.id, unrelated.created_at, blob],
+        ).unwrap();
+        v.owner_trash(&rid).unwrap();
+        let purged = v.owner_purge(&rid).unwrap();
+        assert_eq!(purged["proposals_deleted"], 1);
+        let legacy_left: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE id=?1", params![pid], |r| r.get(0)).unwrap();
+        let unrelated_left: i64 = v.conn.query_row("SELECT COUNT(*) FROM proposals WHERE id=?1", params![unrelated.id], |r| r.get(0)).unwrap();
+        assert_eq!((legacy_left, unrelated_left), (0, 1));
+        v.verify().unwrap();
     }
 
     #[test]
@@ -2568,6 +2777,240 @@ mod tests {
         assert!(changed.contains("初版"), "edited record must go through owner proposal flow; got {changed}");
         let missing = v.undo_memory(&agent, "rec_nonexistent").unwrap_err();
         assert!(missing.contains("没有找到"));
+    }
+
+    #[test]
+    fn undo_never_takes_back_owner_confirmed_or_legacy_records() {
+        let (mut v, agent, _dir) = fresh_vault("undo_owner_trust");
+        let pid = v.propose(&agent, &new_proposal("work_experience", "批准后的主人记录", "经主人批准新建的记忆，AI 不能再用 undo 撤回。")).unwrap();
+        let approved = v.decide(&pid, true).unwrap();
+        assert_eq!(approved["trust"], "owner_confirmed");
+        let approved_id = approved["record_id"].as_str().unwrap().to_string();
+        let refused = v.undo_memory(&agent, &approved_id).unwrap_err();
+        assert!(refused.contains("尚未被主人确认"), "got {refused}");
+        assert_eq!(v.load_active(&approved_id).unwrap().status, "active");
+
+        // A record written by the old direct-write path has agent authorship
+        // and v1, but its legacy trust label still marks it as owner-approved.
+        let written = v.remember_confirmed(&agent, &owner_record("work_experience", "旧版已确认记录", "旧库里已确认的内容，不能仅凭旧标签被代理撤回。", "work")).unwrap();
+        assert_eq!(written["trust"], "owner_directed");
+        let legacy_id = written["id"].as_str().unwrap().to_string();
+        let mut legacy = v.load_active(&legacy_id).unwrap();
+        legacy.trust = Trust::LegacyUserConfirmed;
+        let blob = v.seal_blob(&legacy_id, legacy.version, "record", &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        v.conn.execute("UPDATE records SET payload=?1 WHERE id=?2", params![blob, legacy_id]).unwrap();
+        v.docs.insert(legacy_id.clone(), legacy);
+        let refused = v.undo_memory(&agent, &legacy_id).unwrap_err();
+        assert!(refused.contains("尚未被主人确认"), "got {refused}");
+        let kept = v.load_active(&legacy_id).unwrap();
+        assert_eq!((kept.status.as_str(), kept.trust), ("active", Trust::LegacyUserConfirmed));
+    }
+
+    #[test]
+    fn supersedes_links_are_validated_and_owner_edits_preserve_them_when_omitted() {
+        let (mut v, agent, _dir) = fresh_vault("supersedes_checks");
+        let old = v.owner_add(&owner_record("work_experience", "旧部署流程", "旧流程先手工复制再重启。", "work")).unwrap();
+        let old_id = old["id"].as_str().unwrap().to_string();
+        let mut replacement = owner_record("work_experience", "新版部署流程", "新流程先备份、校验再重启。", "work");
+        replacement.supersedes = vec![old_id.clone()];
+        let added = v.owner_add(&replacement).unwrap();
+        let new_id = added["id"].as_str().unwrap().to_string();
+        assert_eq!(added["supersedes"][0], old_id);
+
+        // The edit form does not always send supersedes. An empty list means
+        // "leave the existing links alone", not "erase them".
+        let cleared_form = owner_record("work_experience", "新版部署流程（修订）", "修订正文，不带 supersedes 字段。", "work");
+        let updated = v.owner_update(&new_id, Some(1), &cleared_form).unwrap();
+        assert_eq!(updated["version"], 2);
+        assert_eq!(updated["supersedes"][0], old_id);
+        assert_eq!(v.load_active(&new_id).unwrap().supersedes, vec![old_id.clone()]);
+
+        let before = v.docs.len();
+        let mut missing = owner_record("work_experience", "指向不存在旧条", "这次写入不应落盘。", "work");
+        missing.supersedes = vec!["rec_missing_supersedes".into()];
+        let err = v.owner_add(&missing).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        assert_eq!(v.docs.len(), before);
+        let err = v.remember(&agent, &missing).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        let err = v.remember_confirmed(&agent, &missing).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        assert_eq!(v.docs.len(), before);
+
+        let mut bad_edit = owner_record("work_experience", "错误更新", "指向不存在旧条时不能更新。", "work");
+        bad_edit.supersedes = vec!["rec_missing_edit_target".into()];
+        let err = v.owner_update(&new_id, Some(2), &bad_edit).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        let unchanged = v.load_active(&new_id).unwrap();
+        assert_eq!(unchanged.version, 2);
+        assert_eq!(unchanged.title, "新版部署流程（修订）");
+        assert_eq!(unchanged.supersedes, vec![old_id.clone()]);
+
+        let mut self_link = owner_record("work_experience", "自引用更新", "一条记录不能替代自己。", "work");
+        self_link.supersedes = vec![new_id.clone()];
+        let err = v.owner_update(&new_id, Some(2), &self_link).unwrap_err();
+        assert!(err.contains("cannot supersede itself"), "got {err}");
+
+        let old2 = v.owner_add(&owner_record("work_experience", "更早的部署记录", "另一个可以替代的旧结论。", "work")).unwrap();
+        let old2_id = old2["id"].as_str().unwrap().to_string();
+        let mut relink = owner_record("work_experience", "新版部署流程（替代另一条）", "明确给出 supersedes 时允许替换链接。", "work");
+        relink.supersedes = vec![old2_id.clone()];
+        let updated = v.owner_update(&new_id, Some(2), &relink).unwrap();
+        assert_eq!(updated["version"], 3);
+        assert_eq!(updated["supersedes"], serde_json::json!([old2_id]));
+
+        let privacy = v.owner_add(&owner_record("about_owner", "主人的私人记录", "仅用于验证代理不能借 supersedes 越权引用。", "personal")).unwrap();
+        let privacy_id = privacy["id"].as_str().unwrap().to_string();
+        let token = v.add_agent("work_only_agent", &["work".into()]).unwrap();
+        let restricted = v.authenticate(&token).unwrap();
+        let mut cross_scope = owner_record("work_experience", "跨范围引用", "不应借替代关系探测私人记录。", "work");
+        cross_scope.supersedes = vec![privacy_id];
+        let err = v.remember(&restricted, &cross_scope).unwrap_err();
+        assert!(err.contains("not allowed to read supersedes target"), "got {err}");
+        let err = v.remember_confirmed(&restricted, &cross_scope).unwrap_err();
+        assert!(err.contains("not allowed to read supersedes target"), "got {err}");
+
+        let trashed = v.owner_add(&owner_record("work_experience", "已移入回收站的旧记录", "不再处于 active，不能被新记录指向。", "work")).unwrap();
+        let trashed_id = trashed["id"].as_str().unwrap().to_string();
+        v.owner_trash(&trashed_id).unwrap();
+        let mut to_trash = owner_record("work_experience", "指向回收站记录", "这次写入不应落盘。", "work");
+        to_trash.supersedes = vec![trashed_id];
+        let err = v.owner_add(&to_trash).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        assert!(v.verify().is_ok(), "rejected links must not corrupt the audit chain");
+    }
+
+    #[test]
+    fn approval_rechecks_supersedes_targets_after_the_proposal_was_created() {
+        let (mut v, agent, _dir) = fresh_vault("approve_supersedes");
+        let old = v.owner_add(&owner_record("work_experience", "准备被替代的旧流程", "这条记录稍后会在审批前移入回收站。", "work")).unwrap();
+        let old_id = old["id"].as_str().unwrap().to_string();
+        let mut proposal = new_proposal("work_experience", "批准时重新核对替代目标", "提案创建后旧记录可能已经被删，审批时必须重新检查。");
+        proposal.sensitivity = Some("work".into());
+        proposal.supersedes = Some(vec![old_id.clone()]);
+        let new_pid = v.propose(&agent, &proposal).unwrap();
+        v.owner_trash(&old_id).unwrap();
+        let err = v.decide(&new_pid, true).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        let new_status: String = v.conn.query_row("SELECT status FROM proposals WHERE id=?1", params![new_pid], |r| r.get(0)).unwrap();
+        assert_eq!(new_status, "pending", "a refused approval must stay pending");
+        assert_eq!(v.docs.len(), 0, "a refused approval must not create a record");
+
+        let target = v.owner_add(&owner_record("work_experience", "待修改的流程", "第一版正文。", "work")).unwrap();
+        let target_id = target["id"].as_str().unwrap().to_string();
+        let old2 = v.owner_add(&owner_record("work_experience", "另一条将被删除的旧流程", "提案通过前被移走。", "work")).unwrap();
+        let old2_id = old2["id"].as_str().unwrap().to_string();
+        let update = ProposalIn {
+            kind: "update".into(), title: Some("待修改的流程（提案）".into()), body: Some("提案正文。".into()),
+            project: None, tags: None, sensitivity: Some("work".into()), target_id: Some(target_id.clone()),
+            base_version: Some(1), reason: Some("测试审批时的替代目标校验".into()), category: Some("work_experience".into()),
+            summary: None, supersedes: Some(vec![old2_id.clone()]),
+        };
+        let update_pid = v.propose(&agent, &update).unwrap();
+        v.owner_trash(&old2_id).unwrap();
+        let err = v.decide(&update_pid, true).unwrap_err();
+        assert!(err.contains("supersedes target not found"), "got {err}");
+        let kept = v.load_active(&target_id).unwrap();
+        assert_eq!((kept.version, kept.title.as_str()), (1, "待修改的流程"), "refused approval must not advance the target");
+        let update_status: String = v.conn.query_row("SELECT status FROM proposals WHERE id=?1", params![update_pid], |r| r.get(0)).unwrap();
+        assert_eq!(update_status, "pending");
+        v.verify().unwrap();
+    }
+
+    #[test]
+    fn concurrent_approvals_apply_a_proposal_only_once() {
+        for round in 0..12 {
+            let (mut first, mut second, agent, key, dir) = fresh_shared_vault(&format!("approve_race_{round}"));
+            let pid = first.propose(&agent, &new_proposal("work_experience", "并发审批只生效一次", "两个连接同时批准同一提案，只能生成一条记忆。")).unwrap();
+            let barrier = Arc::new(Barrier::new(2));
+            let pid1 = pid.clone();
+            let b1 = barrier.clone();
+            let t1 = std::thread::spawn(move || { b1.wait(); first.decide(&pid1, true) });
+            let pid2 = pid.clone();
+            let t2 = std::thread::spawn(move || { barrier.wait(); second.decide(&pid2, true) });
+            let r1 = t1.join().unwrap();
+            let r2 = t2.join().unwrap();
+            assert_eq!([&r1, &r2].iter().filter(|r| r.is_ok()).count(), 1, "round {round}: {r1:?} / {r2:?}");
+            for result in [&r1, &r2] {
+                if let Err(err) = result { assert!(err.contains("already approved"), "round {round}: {err}"); }
+            }
+            let mut check = Vault::open(&dir, &key).unwrap();
+            let (status, targets): (String, i64) = check.conn.query_row(
+                "SELECT status,(SELECT COUNT(*) FROM records) FROM proposals WHERE id=?1",
+                params![pid], |r| Ok((r.get(0)?, r.get(1)?)),
+            ).unwrap();
+            assert_eq!((status.as_str(), targets), ("approved", 1), "round {round}");
+            check.verify().unwrap();
+            drop(check);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn concurrent_withdraw_and_approval_leave_one_consistent_outcome() {
+        for round in 0..12 {
+            let (mut writer, mut owner, agent, key, dir) = fresh_shared_vault(&format!("withdraw_race_{round}"));
+            let pid = writer.propose(&agent, &new_proposal("work_experience", "撤回与批准竞争", "两个操作只能有一个成功，最终状态和记忆数量必须一致。")).unwrap();
+            let barrier = Arc::new(Barrier::new(2));
+            let pid1 = pid.clone();
+            let b1 = barrier.clone();
+            let t1 = std::thread::spawn(move || { b1.wait(); writer.withdraw_proposal(&agent, &pid1) });
+            let pid2 = pid.clone();
+            let t2 = std::thread::spawn(move || { barrier.wait(); owner.decide(&pid2, true) });
+            let r1 = t1.join().unwrap();
+            let r2 = t2.join().unwrap();
+            let approved = r2.is_ok();
+            if approved {
+                assert_eq!(r1.unwrap_err(), "proposal is already approved", "round {round}");
+            } else {
+                assert!(r1.is_ok(), "one of withdraw/approve must win in round {round}: {r2:?}");
+                assert!(r2.unwrap_err().contains("already withdrawn"), "round {round}");
+            }
+            let mut check = Vault::open(&dir, &key).unwrap();
+            let (status, records): (String, i64) = check.conn.query_row(
+                "SELECT status,(SELECT COUNT(*) FROM records) FROM proposals WHERE id=?1",
+                params![pid], |r| Ok((r.get(0)?, r.get(1)?)),
+            ).unwrap();
+            assert_eq!(status.as_str(), if approved { "approved" } else { "withdrawn" }, "round {round}");
+            assert_eq!(records, if approved { 1 } else { 0 }, "round {round}");
+            check.verify().unwrap();
+            drop(check);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn concurrent_undo_and_owner_edit_never_leave_a_checked_out_record_writable() {
+        for round in 0..12 {
+            let (mut writer, mut owner, agent, key, dir) = fresh_shared_vault(&format!("undo_owner_race_{round}"));
+            let written = writer.remember_confirmed(&agent, &owner_record("work_experience", "撤销与修改竞争", "初版刚写下，尚未经界面确认；主人修改和代理撤销同时发生。", "work")).unwrap();
+            let id = written["id"].as_str().unwrap().to_string();
+            let barrier = Arc::new(Barrier::new(2));
+            let id1 = id.clone();
+            let b1 = barrier.clone();
+            let t1 = std::thread::spawn(move || { b1.wait(); writer.undo_memory(&agent, &id1) });
+            let id2 = id.clone();
+            let edited = owner_record("work_experience", "撤销与修改竞争", "主人已修改并确认的版本，代理不能再撤。", "work");
+            let t2 = std::thread::spawn(move || { barrier.wait(); owner.owner_update(&id2, Some(1), &edited) });
+            let undone = t1.join().unwrap();
+            let edited = t2.join().unwrap();
+            assert_eq!(usize::from(undone.is_ok()) + usize::from(edited.is_ok()), 1, "round {round}: {undone:?} / {edited:?}");
+            let mut check = Vault::open(&dir, &key).unwrap();
+            if edited.is_ok() {
+                let kept = check.load_active(&id).unwrap();
+                assert_eq!((kept.version, kept.trust), (2, Trust::OwnerConfirmed), "round {round}");
+                assert!(undone.unwrap_err().contains("尚未被主人确认"), "round {round}");
+            } else {
+                assert!(edited.is_err(), "round {round}");
+                let (status, version): (String, i64) = check.conn.query_row(
+                    "SELECT status,version FROM records WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)),
+                ).unwrap();
+                assert_eq!((status.as_str(), version), ("deleted", 1), "round {round}");
+            }
+            check.verify().unwrap();
+            drop(check);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

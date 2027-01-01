@@ -27,22 +27,23 @@
 
 Rust 版本在根 `Cargo.toml` 与 `Cargo.lock`，插件版本在 `packages/personalai-dsh/package.json` 和 `package-lock.json`（若有），安装器版本在 `installer/PersonalAISetup.cs`。发版先 `grep` 核对这些位置，不能只看一个文件。
 
-## 当前工具契约（v1.0.1 重建版起）
+## 当前工具契约（v1.2.0 后的信任拆分）
 
 | 入口 | Core 调用 | 可信层 | 受理范围 |
 | --- | --- | --- | --- |
-| MCP `remember_memory` | `Vault::remember_confirmed` | `trust=user_confirmed`，`status=active`，`version=1`，立即检索/召回，无提案、无审批卡 | `about_owner`、`work_experience`、`project_decision`、`recent_happenings` |
+| 主人界面新增/导入、逐一批准，或主人调用 `owner_add` / `owner_update` | `Vault::owner_*` / `Vault::decide` | `trust=owner_confirmed`，仅这些路径代表主人亲手确认或批准 | 四类 |
+| MCP `remember_memory`（仅本轮主人明确说「记住/记一下」） | `Vault::remember_confirmed` | `trust=owner_directed`，`status=active`，`version=1`，立即检索/召回，无提案、无审批卡；是主人指令代写，**不等于界面逐条确认或 Core 独立验证授权** | `about_owner`、`work_experience`、`project_decision`、`recent_happenings` |
 | MCP `remember_working_memory` | `Vault::remember` | `unverified` | 只收 `work_experience`、`project_decision`、`recent_happenings`，拒绝 `about_owner` |
-| CLI `remember-confirmed` | `Vault::remember_confirmed` | 同上 | stdin 传 `RecordInput` JSON，与 MCP 明确指令入口一致 |
+| CLI `remember-confirmed` | `Vault::remember_confirmed` | `owner_directed` | stdin 传 `RecordInput` JSON，与 MCP 明确指令入口一致 |
 | CLI `remember` | `Vault::remember` | `unverified` | 自主工作笔记，旧脚本兼容入口 |
 
-两边都由 Core 强制 `sensitivity` 只能是 `work` / `personal`，还要通过代理 scope；`private` / `restricted`、`trust` / `version` / `status` / `proposed_by` 等治理字段不接受调用方伪造。修改、删除、遗忘仍走 `propose_memory_update` 等主人确认。MCP 描述与技能文案只允许在「本轮主人明确要求记住」时调用 `remember_memory`，不能因为聊天里出现主人信息就自行当作档案。改这张表时同步 `src/mcp.rs`、`src/main.rs`、`index.js` 的技能正文和上述文档。
+旧版 `user_confirmed` 原值保留、仍算可信记忆，但来源无法区分，不能补写成新的 `owner_confirmed`。自动召回、`get_context_pack` 与 `get_project_context` 只使用可信记录（`owner_confirmed`、`owner_directed` 和兼容的旧 `user_confirmed`）；`unverified` 只允许在显式 `search_memory` / `get_memory_by_id` 查看。代理写入口由 Core 强制 `sensitivity` 只能是 `work` / `personal`，并通过代理 scope；`private` / `restricted`、`trust` / `version` / `status` / `proposed_by` 等治理字段不接受调用方伪造。修改、删除、遗忘仍走 `propose_memory_update` 等主人确认。MCP 描述与技能文案只允许在「本轮主人明确要求记住」时调用 `remember_memory`，不能因为聊天里出现主人信息就自行当作档案。`undo_memory` 只能把本代理 10 分钟内、未经主人确认或批准、未改动的 v1 `owner_directed` / `unverified` 记录移到回收站；不能撤 `owner_confirmed` 或旧 `user_confirmed`。改这张表时同步 `src/mcp.rs`、`src/main.rs`、`index.js` 的技能正文和上述文档。
 
-## 界面的计数与来源标记（v1.0.2 起）
+## 界面的计数与显示（标签精简后）
 
 - 「待你确认」只数 `data.pending`（真正等待决定的提案）；「已记住」数 `data.records` 里的活跃记录，包括主人直接写入的和 AI 自记的。两者是不同集合，不能用 `records` 按 `trust` 相减得出待审数量。
-- 「AI 自记」只说明来源（`trust !== 'user_confirmed'`），不是待审批状态。它仍显示在「已记住」，详情里可「标为已确认」。「标为已确认」只改信任层，不改作者、正文或来源。
-- `packages/personalai-dsh/client.js` 里的 `summarizeNotebook(data)` 是界面计数和展示用数组的唯一入口；App、导出确认和回收站都从这里取值，别再各自读预计算的 `counts`。后端 `overview` 的 `counts.records / counts.pending` 仍保留自己的契约。
+- 界面不把内部信任类型做成给用户背的标签。正常使用的可信记录（`owner_confirmed`、`owner_directed`、旧 `user_confirmed`）一律不挂来源徽标、不显示确认按钮；只有 `unverified` 标「尚未确认」，并提供「确认采用」按钮。确认后信任层改为 `owner_confirmed`，保留 AI 原作者，文案只说「确认采用，以后相关时会自动带入对话」，不展开内部字段名。API、MCP、存储、导出哈希与兼容逻辑仍保留完整信任值；设计与迁移细节收在 [小本本说明](packages/personalai-dsh/docs/DETAIL.md)。`TRUST_META` / `trustMeta` 负责这套显示映射。
+- `packages/personalai-dsh/client.js` 里的 `summarizeNotebook(data)` 是界面计数和展示用数组的唯一入口；App、导出确认和回收站都从这里取值，别再各自读预计算的 `counts`。后端 `overview` 的 `counts.records / counts.pending` 仍保留自己的契约。未确认线索计入「已记住」（可显式搜索和手动管理），但不自动带回对话；导出时单独提醒其中有多少条尚未确认。
 - 改前端显示或统计后先跑 `node --test tests/personalai-dsh-ui-contract.test.mjs`：它加载真正的 `client.js` 渲染「已记住 / 待你确认 / 数据与导出」三个视图，故意塞给合成库错误的 `counts`，防止界面又拿预计算合计代替实际记录。再跑 `cargo test --lib --release overview -- --nocapture`，确认核心的活跃记录计数和待审提案计数没有混在一起。数据夹具里同时放「AI 自记、0 待审」和「真提案、2 待审」两类，不要只测全零待审。
 
 ## 默认体验与设置迁移（v1.2.0 起）
@@ -110,6 +111,6 @@ cp -f target/release/personalai.exe packages/personalai-dsh/bin/personalai-core.
 
 ## 给本机正式库写一条已确认工作笔记
 
-主人明确说“记一下”时，在确认是给正式库后：先用 SQLite online backup 备份 `%LOCALAPPDATA%\PersonalAI\vault\vault.db` 到 `%LOCALAPPDATA%\PersonalAI\backups\pre-<用途>-<时间>\vault.db` 并做 `PRAGMA integrity_check`，再以仓库最新版 `personalai.exe remember-confirmed <vault>` 从本机 `.dsh-agent.token` 读令牌交给子进程，记录 JSON 只从 stdin 传，不让令牌 / 正文进日志或命令行输出。写完用 `search <vault> --token ... <关键词>`、`verify <vault>` 核对 `trust=user_confirmed`、`version=1`、没有新提案。旧插件进程仍可能内置旧 `remember_memory` 语义，不能只看工具描述就认定它已是新版；必要时直接调用已验证的新核心 CLI。
+主人明确说“记一下”时，在确认是给正式库后：先用 SQLite online backup 备份 `%LOCALAPPDATA%\PersonalAI\vault\vault.db` 到 `%LOCALAPPDATA%\PersonalAI\backups\pre-<用途>-<时间>\vault.db` 并做 `PRAGMA integrity_check`，再以仓库最新版 `personalai.exe remember-confirmed <vault>` 从本机 `.dsh-agent.token` 读令牌交给子进程，记录 JSON 只从 stdin 传，不让令牌 / 正文进日志或命令行输出。写完用 `search <vault> --token ... <关键词>`、`verify <vault>` 核对 `trust=owner_directed`、`version=1`、没有新提案。旧插件进程仍可能内置旧 `remember_memory` 语义，不能只看工具描述就认定它已是新版；必要时直接调用已验证的新核心 CLI。代理权限用 `revoke-agent <vault> <agent_id>` 立即吊销，或 `rotate-agent-token <vault> <agent_id>` 轮换；旧 token 随即失效，需把新 token 只更新到对应客户端配置。
 
 要记的是可复用事实或约定，不是一次性流水账。项目专属实现细节留在这份文档；Personal AI 里只放简短索引与关键契约，别把整篇笔记抄进记忆库。

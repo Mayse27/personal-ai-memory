@@ -11,7 +11,7 @@
 #[cfg(windows)]
 mod win {
     #![allow(unsafe_op_in_unsafe_fn)]
-    use personalai::core::{MemoryRecord, ProposalStored, Vault};
+    use personalai::core::{MemoryRecord, ProposalStored, Trust, Vault};
     use personalai::crypto::{self, MasterKey};
     use personalai::dpapi;
     use std::ffi::c_void;
@@ -694,7 +694,7 @@ mod win {
                         "已拒绝：这条提案没有写入记忆库，原文仍加密留在待审归档里".to_string()
                     } else {
                         match kind.as_str() {
-                            "new" => format!("已记住：《{short}》，现在它是已确认记忆了"),
+                            "new" => format!("已记住：《{short}》，以后相关时就能用上了"),
                             "update" => format!("已更新：《{short}》，旧版本仍留在版本历史里"),
                             "forget" => format!("已遗忘：《{short}》，库里的记录与历史版本已清除"),
                             _ => "已完成".into(),
@@ -1232,11 +1232,10 @@ mod win {
         s.get(..10).unwrap_or(s).to_string()
     }
 
-    fn trust_meta(t: &str) -> (&'static str, u32, u32) {
+    fn trust_meta(t: Trust) -> (&'static str, u32, u32) {
         match t {
-            "user_confirmed" => ("已确认", 0xDCFCE7, 0x166534),
-            "unverified" => ("未核验", 0xFEF3C7, 0x92400E),
-            _ => ("已记录", 0xE8F1FB, 0x335A82),
+            Trust::OwnerConfirmed | Trust::OwnerDirected | Trust::LegacyUserConfirmed => ("", 0, 0),
+            Trust::Unverified => ("尚未确认", 0xFEF3C7, 0x92400E),
         }
     }
 
@@ -1428,7 +1427,7 @@ mod win {
         let count_label = if searching {
             format!("找到 {} / {} 条", visible.len(), total_in_tab)
         } else {
-            format!("已确认 · {} 条", total_in_tab)
+            format!("已记住 · {} 条", total_in_tab)
         };
         text_aligned(hdc, &count_label, list_head, f.meta_bold, tab.accent(), Align::Left);
         if !searching {
@@ -1485,8 +1484,12 @@ mod win {
                 let src = RECT { left: text_left, top: y + m(36.0), right: text_right, bottom: y + m(71.0) };
                 text(hdc, &snip, src, f.body_small, 0x526B84, DT_WORDBREAK | DT_EDITCONTROL | DT_LEFT);
                 let (sl, _, _) = sens_label(&rec.sensitivity);
-                let (tl, _, _) = trust_meta(&rec.trust);
-                let meta = format!("{} · {} · {}", sl, tl, short_date(&rec.updated_at));
+                let (tl, _, _) = trust_meta(rec.trust);
+                let meta = if tl.is_empty() {
+                    format!("{} · {}", sl, short_date(&rec.updated_at))
+                } else {
+                    format!("{} · {} · {}", sl, tl, short_date(&rec.updated_at))
+                };
                 let mrc = RECT { left: text_left, top: y + m(72.0), right: text_right, bottom: y + item_h - m(4.0) };
                 text_aligned(hdc, &meta, mrc, f.meta, 0x647D95, Align::Left);
                 state.buttons.push(Button { rect: RECT { left: item_left, top: y, right: item_right, bottom: y + item_h }, key: HitKey::Record(rec.id.clone()) });
@@ -1535,7 +1538,7 @@ mod win {
         let title_raw = if rec.title.trim().is_empty() { "（无标题）" } else { rec.title.trim() };
         let (title_text, title_h) = fit_text(hdc, title_raw, f.empty_title, content_width, 3, m(29.0));
         let (sl, sbg, sfg) = sens_label(&rec.sensitivity);
-        let (tl, tbg, tfg) = trust_meta(&rec.trust);
+        let (tl, tbg, tfg) = trust_meta(rec.trust);
         let body_raw = if rec.body.trim().is_empty() { "（没有正文）" } else { rec.body.trim() };
         let body_h = wrap_height(hdc, body_raw, f.body, content_width).max(m(22.0));
         let tags_text = if rec.tags.is_empty() {
@@ -1581,7 +1584,9 @@ mod win {
         let mut bx = inner_left;
         bx = draw_badge(hdc, tab.label(), bx, y, f.meta_bold, tab.accent(), 0xFFFFFF, s);
         bx = draw_badge(hdc, sl, bx, y, f.meta_bold, sbg, sfg, s);
-        bx = draw_badge(hdc, tl, bx, y, f.meta_bold, tbg, tfg, s);
+        if !tl.is_empty() {
+            bx = draw_badge(hdc, tl, bx, y, f.meta_bold, tbg, tfg, s);
+        }
         let _ = bx;
         y += badge_h + gap_badge;
 
@@ -1655,7 +1660,7 @@ mod win {
         } else if state.records.is_empty() {
             "已解锁 · 小本本还是空的".to_string()
         } else {
-            format!("已解锁 · {} 条已确认记忆 · 本地加密", state.records.len())
+            format!("已解锁 · {} 条已记住 · 本地加密", state.records.len())
         };
         let stat_rc = RECT { left: tx + m(13.0), top: m(86.0), right: w - m(72.0), bottom: m(108.0) };
         text_aligned(hdc, &stat, stat_rc, f.status, 0xB9D9F5, Align::Left);
@@ -1698,7 +1703,7 @@ mod win {
                 text_aligned(hdc, &pending_n.to_string(), chip, f.numeric, 0xFFFFFF, Align::Center);
             }
             let rec_rc = RECT { left: w - m(260.0), top: heading_y + m(3.0), right: w - m(28.0), bottom: heading_y + m(29.0) };
-            text_aligned(hdc, &format!("已确认 {} 条 · 本地加密", state.records.len()), rec_rc, f.meta, 0x5B728A, Align::Right);
+            text_aligned(hdc, &format!("已记住 {} 条 · 本地加密", state.records.len()), rec_rc, f.meta, 0x5B728A, Align::Right);
 
             // list viewport
             let view_top = heading_y + m(42.0);
@@ -1723,7 +1728,7 @@ mod win {
                 let etr = RECT { left: margin, top: cy + m(8.0), right: w - margin, bottom: cy + m(44.0) };
                 text_aligned(hdc, et, etr, f.empty_title, 0x132B47, Align::Center);
                 let sub = if state.records.is_empty() {
-                    "让 AI 提一条记忆，它会先出现在这里。\n只有你点头，才会写进已确认层。"
+                    "让 AI 提一条记忆，它会先出现在这里。\n只有你点头，才会写进「已记住」。"
                 } else {
                     "待审提案都收好了。\nAI 想记住什么时，会先放到这里等你点头。"
                 };

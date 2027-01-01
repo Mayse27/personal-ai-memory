@@ -129,8 +129,8 @@ function overviewTabs(tree) {
     .map((node) => compact(textOf(node)));
 }
 
-function makeRecord(index, trust = 'user_confirmed') {
-  const confirmed = trust === 'user_confirmed';
+function makeRecord(index, trust = 'owner_confirmed') {
+  const confirmed = trust === 'owner_confirmed';
   return {
     id: `rec-fixture-${index}`, version: 1, sensitivity: 'work', status: 'active', trust,
     proposed_by: confirmed ? 'owner' : 'dsh', recorded_at: '2026-12-31T00:00:00Z', updated_at: '2026-12-31T00:00:00Z',
@@ -171,10 +171,11 @@ test('v1.0.2 regression: 57 confirmed + 6 AI-recorded + 0 waiting shows 63 remem
   assert.equal(stats[1].text, '63 已记住');
   assert.deepEqual(overviewTabs(tree).slice(0, 2), ['待你确认', '已记住 63']);
   assert.match(compact(textOf(tree)), /现在没有等你拍板的提议/);
-  assert.doesNotMatch(source, /待核验|未核验|待你核验/);
+  assert.match(source, /label: '尚未确认'/);
+  assert.doesNotMatch(source, /AI 自记 · 未核验|待核验|待你核验/);
 });
 
-test('AI-recorded provenance is labeled without turning into waiting proposals; real pending proposals are counted separately', () => {
+test('only unverified notes stand out for confirmation without turning into waiting proposals', () => {
   const data = makeOverview({ confirmed: 3, aiRecorded: 2, pending: 2 });
   const tree = mountFixture({ data });
   const stats = overviewStats(tree);
@@ -189,17 +190,41 @@ test('AI-recorded provenance is labeled without turning into waiting proposals; 
   const recordsTree = mountFixture({ data, tab: 'records' });
   const recordTexts = nodeList(recordsTree).filter((node) => hasClass(node, 'pai-record')).map((node) => compact(textOf(node)));
   assert.equal(recordTexts.length, 5);
-  assert.equal(recordTexts.filter((text) => /AI 自记/.test(text)).length, 2);
-  assert.equal(recordTexts.filter((text) => /标为已确认/.test(text)).length, 2);
-  assert.ok(recordTexts.every((text) => !/待你确认|待核验|未核验/.test(text)), 'source trust is not an approval state');
+  assert.equal(recordTexts.filter((text) => /尚未确认/.test(text)).length, 2);
+  assert.equal(recordTexts.filter((text) => /确认采用/.test(text)).length, 2);
+  assert.equal(recordTexts.filter((text) => /主人确认|按指令代写|旧版已确认|标为已确认|未核验/.test(text)).length, 0);
+  assert.ok(recordTexts.every((text) => !/待你确认/.test(text)), 'a note record is not a waiting-for-approval proposal');
 });
 
-test('data view uses the same totals and names AI provenance only as a source', () => {
+test('trusted records from every supported source share one quiet presentation', () => {
+  const data = makeOverview({ confirmed: 2, aiRecorded: 0, pending: 0 });
+  data.records[0].trust = 'owner_directed';
+  data.records[0].proposed_by = 'dsh';
+  data.records.push({ ...makeRecord(99, 'user_confirmed'), proposed_by: 'dsh' });
+  data.records.push({ ...makeRecord(98, 'unverified'), proposed_by: 'dsh' });
+
+  const recordsTree = mountFixture({ data, tab: 'records' });
+  const recordTexts = nodeList(recordsTree).filter((node) => hasClass(node, 'pai-record')).map((node) => compact(textOf(node)));
+  assert.equal(recordTexts.length, 4);
+  const recordText = (index) => recordTexts.find((text) => text.includes(`样例记录 ${index} `));
+  for (const index of [0, 1, 99]) {
+    assert.doesNotMatch(recordText(index), /主人确认|按指令代写|旧版已确认|尚未确认|确认采用|标为已确认/);
+  }
+  assert.match(recordText(98), /尚未确认/);
+  assert.match(recordText(98), /确认采用/);
+
+  const dataTree = mountFixture({ data, tab: 'data' });
+  const text = compact(textOf(dataTree));
+  assert.match(text, /当前有 4 条已记住的记忆可导出（含 1 条尚未确认）；回收站里的不导出/);
+  assert.doesNotMatch(text, /owner_confirmed|owner_directed|user_confirmed|按指令代写|旧版已确认|AI 自记|未核验/);
+});
+
+test('data view uses the same totals and mentions only notes that still need confirmation', () => {
   const data = makeOverview({ confirmed: 57, aiRecorded: 6, pending: 0 });
   const tree = mountFixture({ data, tab: 'data' });
   const text = compact(textOf(tree));
-  assert.match(text, /当前有 63 条已记住的记忆可导出（其中 6 条由 AI 自记）（回收站里的不导出）/);
-  assert.doesNotMatch(text, /待核验|未核验|待你核验|6 条.*(等|待).*确认/);
+  assert.match(text, /当前有 63 条已记住的记忆可导出（含 6 条尚未确认）；回收站里的不导出/);
+  assert.doesNotMatch(text, /待核验|未核验|待你核验|AI 自记|按指令代写|旧版已确认|主人确认/);
 });
 
 test('the client does not fall back to precomputed totals', () => {
@@ -229,7 +254,8 @@ test('an empty notebook explains direct writes, default proposals and how to opt
   assert.ok(guide, 'first-run guide should replace the plain empty state');
   const text = compact(textOf(guide));
   assert.match(text, /第一次用？先看这三步/);
-  assert.match(text, /直接说「记住：……」，或点右上角「记一条」。这些经你确认，会直接写进「已记住」。/);
+  assert.match(text, /直接说「记住：……」，AI 会替你记下来；也可以点右上角「记一条」自己写。记好的都在「已记住」里。/);
+  assert.doesNotMatch(text, /owner_directed|owner_confirmed|可信层|界面审批|按指令代写/);
   assert.match(text, /新装默认开启：每轮回复后，后台会用当前模型读这轮对话，最多挑 2 条可复用的线索放进「待你确认」。你同意才会写入；每轮会多一次模型请求，可能产生费用。/);
   assert.match(text, /记忆加密保存在这台电脑；自动提炼时，这轮对话会交给当前模型处理。/);
   assert.match(text, /提取开关、对话内提醒和离线语义模型，都能在「设置与开关」分别调整。/);

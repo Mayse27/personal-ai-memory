@@ -1233,8 +1233,17 @@ window.__ModuleLoader__.load({
     const VIEW_LABELS = Object.freeze({
       awaiting: '待你确认',
       remembered: '已记住',
-      aiRecorded: 'AI 自记',
     });
+    // 内部仍保留完整来源供审计和导出；普通可信记录不在界面上挂信任徽标。
+    // 只有尚未确认的 AI 线索需要提醒，并提供一个真正的「确认采用」动作。
+    const TRUST_META = Object.freeze({
+      owner_confirmed: Object.freeze({ label: '', tone: '', trusted: true, title: '已记住，相关时会按授权自动使用。' }),
+      owner_directed: Object.freeze({ label: '', tone: '', trusted: true, title: '已记住，相关时会按授权自动使用。' }),
+      user_confirmed: Object.freeze({ label: '', tone: '', trusted: true, title: '已记住，相关时会按授权自动使用。' }),
+      unverified: Object.freeze({ label: '尚未确认', tone: 'amber', trusted: false, title: 'AI 自己记下的线索，还没经过你确认；不会自动带进对话。确认采用后才会自动使用。' }),
+      unknown: Object.freeze({ label: '尚未确认', tone: 'amber', trusted: false, title: '尚未确认的线索不会自动带进对话；确认采用后才会自动使用。' }),
+    });
+    const trustMeta = (value) => (typeof value === 'string' && Object.prototype.hasOwnProperty.call(TRUST_META, value) ? TRUST_META[value] : TRUST_META.unknown);
     const EMPTY_RECORDS = [];
 
     // 「已记住」是库里可检索的活跃记录，包含主人确认过和 AI 自记。
@@ -1243,7 +1252,7 @@ window.__ModuleLoader__.load({
       const records = data && Array.isArray(data.records) ? data.records : EMPTY_RECORDS;
       const pending = data && Array.isArray(data.pending) ? data.pending : [];
       const trashed = data && Array.isArray(data.trashed) ? data.trashed : [];
-      const aiRecordedCount = records.filter((record) => record && record.trust !== 'user_confirmed').length;
+      const unverifiedCount = records.filter((record) => record && !trustMeta(record.trust).trusted).length;
       return {
         records,
         pending,
@@ -1251,7 +1260,7 @@ window.__ModuleLoader__.load({
         rememberedCount: records.length,
         awaitingConfirmationCount: pending.length,
         trashedCount: trashed.length,
-        aiRecordedCount,
+        unverifiedCount,
       };
     }
 
@@ -1528,23 +1537,23 @@ window.__ModuleLoader__.load({
       const sens = SENS[record.sensitivity] || SENS.personal;
       const body = String(record.body || '');
       const long = body.length > 96 || body.split('\n').length > 2;
-      const aiRecorded = record.trust !== 'user_confirmed';
+      const trust = trustMeta(record.trust);
       return h('article', { className: 'pai-record' },
         h('div', { className: 'pai-record-head' },
           h('div', { className: 'pai-record-title-wrap' },
             h('h3', { className: 'pai-record-title' }, record.title),
             h(CatBadge, { value: record.category }),
             h('span', { className: `pai-badge pai-badge-${sens.tone}` }, sens.label),
-            aiRecorded ? h('span', { className: 'pai-badge pai-badge-amber', title: '这条由 AI 直接写入，作者是 AI；已经是可检索的记忆。' }, VIEW_LABELS.aiRecorded) : null,
+            trust.label ? h('span', { className: `pai-badge pai-badge-${trust.tone}`, title: trust.title }, trust.label) : null,
             record.stale ? h('span', { className: 'pai-badge pai-badge-amber', title: '「最近的事」超过约 30 天：仍可查，但自动召回会提示可能已过期，沿用前先核实。' }, '可能已过期') : null,
             record.superseded_by ? h('span', { className: 'pai-badge pai-badge-amber', title: '已有更新的记录取代了这条；旧条不再进入自动召回或搜索当前结果。' }, '已被新结论取代') : null),
           h('div', { className: 'pai-record-actions' },
-            aiRecorded ? h('button', { type: 'button', className: 'pai-verify-btn', title: '把这条标为主人确认过的记忆，不改标题、正文或作者', 'aria-label': `标为已确认 ${record.title}`, disabled: !!busy, onClick: () => onConfirm(record) },
+            !trust.trusted ? h('button', { type: 'button', className: 'pai-verify-btn', title: '确认采用这条线索，之后才会自动带进对话；标题、正文和作者不变', 'aria-label': `确认采用 ${record.title}`, disabled: !!busy, onClick: () => onConfirm(record) },
               busy ? h(Icon, { name: 'refresh', size: 13, className: 'pai-spin' }) : h(Icon, { name: 'checkCircle', size: 13 }),
-              busy ? '标记中…' : '标为已确认') : null,
+              busy ? '确认中…' : '确认采用') : null,
             h('button', { type: 'button', className: 'pai-icon-btn', title: '编辑这条', 'aria-label': `编辑 ${record.title}`, onClick: () => onEdit(record) }, h(Icon, { name: 'edit', size: 14 })),
             h('button', { type: 'button', className: 'pai-icon-btn pai-icon-rose', title: '移入回收站', 'aria-label': `移入回收站 ${record.title}`, onClick: () => onTrash(record) }, h(Icon, { name: 'trash', size: 14 })))),
-        record.summary && String(record.summary).trim() && String(record.summary).trim() !== body.trim() ? h('p', { style: { margin: '6px 0 0', fontSize: '12.4px', lineHeight: 1.7, color: 'var(--pai-text2)' } }, h('strong', { style: { fontWeight: 650 } }, '召回摘要：'), record.summary) : null,
+        record.summary && String(record.summary).trim() && String(record.summary).trim() !== body.trim() ? h('p', { style: { margin: '6px 0 0', fontSize: '12.4px', lineHeight: 1.7, color: 'var(--pai-text2)' } }, h('strong', { style: { fontWeight: 650 } }, '摘要：'), record.summary) : null,
         h('p', { className: `pai-record-body${expanded ? ' pai-open' : ''}` }, body),
         h('div', { className: 'pai-record-foot' },
           h(MetaChips, { project: record.project, tags: record.tags }),
@@ -1650,7 +1659,7 @@ window.__ModuleLoader__.load({
         h('ol', { className: 'pai-guide-steps' },
           h('li', { className: 'pai-guide-step' },
             h('div', { className: 'pai-guide-step-title' }, h('span', { className: 'pai-guide-num' }, '1'), '想让它记牢'),
-            h('p', { className: 'pai-guide-step-text' }, '直接说「记住：……」，或点右上角「记一条」。这些经你确认，会直接写进「已记住」。')),
+            h('p', { className: 'pai-guide-step-text' }, '直接说「记住：……」，AI 会替你记下来；也可以点右上角「记一条」自己写。记好的都在「已记住」里。')),
           h('li', { className: 'pai-guide-step' },
             h('div', { className: 'pai-guide-step-title' }, h('span', { className: 'pai-guide-num' }, '2'), '普通聊天也能攒线索'),
             h('p', { className: 'pai-guide-step-text' }, extractText)),
@@ -1668,10 +1677,10 @@ window.__ModuleLoader__.load({
       onRestore, onPurgeRequest, busyRecord }) {
       const integrity = data.integrity || {};
       const verified = data.integrity && data.integrity.ok === true;
-      const { trashed, rememberedCount, aiRecordedCount } = summarizeNotebook(data);
+      const { trashed, rememberedCount, unverifiedCount } = summarizeNotebook(data);
       const exportAction = confirmExport
         ? h('div', { className: 'pai-confirm' },
-            h('div', { className: 'pai-confirm-text' }, `确定把这 ${rememberedCount} 条已记住的记忆导出为明文 Markdown 吗？${aiRecordedCount ? `其中 ${aiRecordedCount} 条由 AI 自记，作者是 AI。` : ''}`),
+            h('div', { className: 'pai-confirm-text' }, `确定把这 ${rememberedCount} 条已记住的记忆导出为明文 Markdown 吗？${unverifiedCount ? `其中 ${unverifiedCount} 条尚未确认，也会一起导出。` : ''}`),
             h('div', { className: 'pai-confirm-buttons' },
               h('button', { type: 'button', className: 'pai-btn pai-btn-ghost', onClick: () => setConfirmExport(false), disabled: exportBusy }, '再想想'),
               h('button', { type: 'button', className: 'pai-btn pai-btn-danger', onClick: onExport, disabled: exportBusy },
@@ -1741,39 +1750,30 @@ window.__ModuleLoader__.load({
             h('div', { className: 'pai-panel-icon pai-bg-blue' }, h(Icon, { name: 'database', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '本机数据'),
-              h('p', { className: 'pai-panel-desc' }, '你亲手记的、AI 自记的记忆，等待你审阅的提议和回收站，都收在这一个加密库里。'))),
+              h('p', { className: 'pai-panel-desc' }, '已记住的内容、待你确认的提议和回收站，都安全地保存在这一个本机加密库里。'))),
           h('div', { className: 'pai-info-list' },
             h('div', { className: 'pai-info-row' },
               h('div', { className: 'pai-info-label' }, '存放位置'),
               h('div', { className: 'pai-info-value' }, h('code', { className: 'pai-code' }, data.vault_dir))),
             h('div', { className: 'pai-info-row' },
-              h('div', { className: 'pai-info-label' }, '加密方式'),
-              h('div', { className: 'pai-info-value' }, '正文和提议用 XChaCha20-Poly1305 逐条加密后才落盘；搜索索引只在解锁后的内存里，不留明文到磁盘。')),
-            h('div', { className: 'pai-info-row' },
-              h('div', { className: 'pai-info-label' }, '钥匙保护'),
-              h('div', { className: 'pai-info-value' }, '由 Windows DPAPI 绑定当前登录账户。它能保护离线磁盘，但不隔离同一账户下运行的其他程序。')),
-            h('div', { className: 'pai-info-row' },
-              h('div', { className: 'pai-info-label' }, '完整性'),
-              h('div', { className: 'pai-info-value' },
-                verified ? h('span', { className: 'pai-inline-ok' }, h(Icon, { name: 'shield', size: 13, strokeWidth: 2 }), '校验通过') : '完整性尚未校验',
-                `　审计链 ${integrity.audit_entries ?? 0} 条，只记元数据与指纹，不记正文。`)),
-            h('div', { className: 'pai-info-row' },
               h('div', { className: 'pai-info-label' }, '占用空间'),
-              h('div', { className: 'pai-info-value' }, h('span', { className: 'pai-info-strong' }, fmtBytes(data.files_bytes)), '（加密库与钥匙文件）')),
-            h('div', { className: 'pai-info-row' },
-              h('div', { className: 'pai-info-label' }, '代理可见性'),
-              h('div', { className: 'pai-info-value' }, '私密、受限的内容只留在本机；工作、个人的内容按你给每个代理的授权范围提供。')))),
+              h('div', { className: 'pai-info-value' }, h('span', { className: 'pai-info-strong' }, fmtBytes(data.files_bytes)), '（加密库与钥匙文件）'))),
+          h('details', { style: { marginTop: 10, fontSize: '12px', lineHeight: 1.7, color: 'var(--pai-text2)' } },
+            h('summary', { style: { cursor: 'pointer', fontWeight: 650 } }, '加密与权限说明'),
+            h('p', { style: { margin: '8px 0 4px' } }, verified ? h('span', { className: 'pai-inline-ok' }, h(Icon, { name: 'shield', size: 13, strokeWidth: 2 }), '完整性校验通过。') : '完整性尚未校验。'),
+            h('p', { style: { margin: '4px 0' } }, '正文和提议在本机逐条加密后落盘，搜索只使用解锁后的内存索引；钥匙由 Windows DPAPI 绑定当前登录账户，能保护离线磁盘，但不隔离同一账户下运行的其他程序。'),
+            h('p', { style: { margin: '4px 0' } }, `私密、受限的内容只留在本机；工作、个人的内容按你给每个 AI 的授权范围提供。审计链共 ${integrity.audit_entries ?? 0} 条，只记元数据和指纹，不记正文。`))),
         h('section', { className: 'pai-panel', 'aria-label': '导出明文' },
           h('div', { className: 'pai-panel-head' },
             h('div', { className: 'pai-panel-icon pai-bg-violet' }, h(Icon, { name: 'download', size: 18 })),
             h('div', null,
               h('h2', { className: 'pai-panel-title' }, '导出 Markdown 明文'),
-              h('p', { className: 'pai-panel-desc' }, '把已记住的记忆（包括 AI 自记）导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
+              h('p', { className: 'pai-panel-desc' }, '把已记住的内容导出成可以直接阅读、编辑的 .md 文件，方便迁移或自己留档。'))),
           h('div', { className: 'pai-warn-box' },
             h(Icon, { name: 'alert', size: 14 }),
             h('span', null, '导出的是明文，一旦生成就会离开加密库。请只放到你信任并受保护的位置；旧的导出文件不会跟着「忘记」或删除自动消失。')),
           h('div', { className: 'pai-export-row' },
-            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${rememberedCount} 条已记住的记忆可导出${aiRecordedCount ? `（其中 ${aiRecordedCount} 条由 AI 自记）` : ''}（回收站里的不导出）`) : null,
+            !confirmExport ? h('div', { className: 'pai-export-note' }, `当前有 ${rememberedCount} 条已记住的记忆可导出${unverifiedCount ? `（含 ${unverifiedCount} 条尚未确认）` : ''}；回收站里的不导出`) : null,
             exportAction),
           exportResultView),
         h('section', { className: 'pai-panel', 'aria-label': '回填 Markdown 明文' },
@@ -1784,7 +1784,7 @@ window.__ModuleLoader__.load({
               h('p', { className: 'pai-panel-desc' }, '把小本本导出的 .md 文件重新写回这个加密库。换电脑、误删后想找回时用；只新增，不覆盖已有记忆。'))),
           h('div', { className: 'pai-warn-box' },
             h(Icon, { name: 'alert', size: 14 }),
-            h('span', null, '回填会按文件重新生成主人确认过的记忆，原编号、版本历史、AI 自记的作者与来源标记和时间不会还原；文件里改过的标题或正文会按改写后的内容导入。回收站里的同名记录不算重复。请先预览再确认。')),
+            h('span', null, '回填会把文件里的内容作为你确认过的记忆重新写入；原编号、版本历史、来源、时间和作者不会还原，文件里改过的标题或正文按新内容导入。回收站里的同名记录不算重复，请先预览再确认。')),
           importControls),
         h('section', { className: 'pai-panel', 'aria-label': '回收站' },
           h('div', { className: 'pai-panel-head' },
@@ -1948,7 +1948,7 @@ window.__ModuleLoader__.load({
               h('div', { style: { fontWeight: 650, fontSize: '13px', lineHeight: 1.55 } }, title, item.stale ? h('span', { className: 'pai-badge pai-badge-amber', style: { marginLeft: 6 } }, '可能已过期') : null),
               h('div', { style: { fontSize: '11.8px', color: 'var(--pai-text2)', marginTop: 3, lineHeight: 1.6 } },
                 `${cat} · 记录于 ${item.recorded_at ? fmtTime(item.recorded_at) : '未知时间'}${Number.isFinite(item.age_days) ? `（${item.age_days} 天前）` : ''} · v${item.version || 1}`,
-                item.trust === 'user_confirmed' ? ' · 主人确认' : ' · AI 自记',
+                trustMeta(item.trust).label ? ` · ${trustMeta(item.trust).label}` : '',
                 Number.isFinite(item.score) ? ` · 相关度 ${Math.round(item.score * 100)}%` : '',
                 item.score === null || item.score === undefined ? '' : '') ),
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
@@ -2244,7 +2244,7 @@ window.__ModuleLoader__.load({
           await api('/decide', { method: 'POST', body: { id: item.id, decision } });
           let text;
           if (decision === 'reject') text = item.kind === 'forget' ? '好，这条记忆先留着。' : '好，这条先不记。';
-          else if (item.kind === 'new') text = '记下了。它已经放进「已记住」的对应分区，只按授权范围提供。';
+          else if (item.kind === 'new') text = '记下了。以后相关时，它会按你的授权范围帮上忙。';
           else if (item.kind === 'update') text = '改好了。新内容已替换，原版本留在版本历史里。';
           else text = '已移入回收站。它不再参与搜索，要恢复或彻底删除可以去「数据与导出」。';
           setNotice({ kind: 'success', text });
@@ -2315,10 +2315,10 @@ window.__ModuleLoader__.load({
             sensitivity: record.sensitivity,
           };
           await api('/owner-update', { method: 'POST', body: { id: record.id, expected_version: record.version, record: keep } });
-          setNotice({ kind: 'success', text: '标好了。这条仍是 AI 记下的，作者不改；从现在起算主人确认过的记忆。' });
+          setNotice({ kind: 'success', text: '已确认采用，以后相关时会自动带入对话。标题、正文和原作者都没改。' });
           await load(false);
         } catch (e) {
-          setNotice({ kind: 'error', text: `没标成：${e.message || String(e)}` });
+          setNotice({ kind: 'error', text: `没确认成：${e.message || String(e)}` });
           await load(false);
         } finally {
           setBusyRecord(null);
@@ -2594,7 +2594,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'pai-empty' },
               h('div', { className: 'pai-empty-icon' }, h(Icon, { name: 'book', size: 24 })),
               h('h3', { className: 'pai-empty-title' }, '记忆库还是空的'),
-              h('p', { className: 'pai-empty-desc' }, '等第一条建议被你同意，或者 AI 自记下一条工作记忆，它就会出现在这里；你也可以自己点「记一条」写下来。'))
+              h('p', { className: 'pai-empty-desc' }, '等你同意第一条建议，或者自己点「记一条」写下来，它就会出现在这里。'))
             : filteredRecords.length === 0
               ? h('div', { className: 'pai-empty' },
                 h('div', { className: 'pai-empty-icon pai-bg-violet' }, h(Icon, { name: 'search', size: 24 })),
