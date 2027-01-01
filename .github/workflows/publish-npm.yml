@@ -1,0 +1,71 @@
+name: Publish npm package (OIDC)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version to publish (defaults to package.json version; used for idempotent re-runs)'
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish-npm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js (no npm token in .npmrc, let OIDC handle auth)
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Ensure npm supports Trusted Publishing (>= 11.5.1)
+        run: |
+          sudo npm install -g npm@latest
+          node --version
+          npm --version
+
+      - name: Verify version and package integrity
+        working-directory: packages/personalai-dsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG_VER="${TAG_NAME#v}"
+            if [ "$VERSION" != "$TAG_VER" ]; then
+              echo "::error::Tag $TAG_NAME does not match packages/personalai-dsh/package.json version $VERSION"
+              exit 1
+            fi
+          fi
+          node --check index.js
+          test -f bin/personalai-core.exe
+          npm pack --dry-run
+
+      - name: Check GitHub Actions OIDC environment
+        run: |
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL" && test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" && echo "GitHub Actions OIDC environment is ready."
+
+      - name: Publish to npm via Trusted Publishing (skip if version already live)
+        working-directory: packages/personalai-dsh
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          EXISTING="$(npm view "personalai-dsh@${VERSION}" version --registry=https://registry.npmjs.org 2>/dev/null || true)"
+          if [ "$EXISTING" = "$VERSION" ]; then
+            echo "personalai-dsh@${VERSION} is already published on npm; skipping."
+            exit 0
+          fi
+          npm publish --access public --provenance --registry=https://registry.npmjs.org
